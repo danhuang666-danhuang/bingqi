@@ -7378,6 +7378,10 @@
     return !!(unit && unit.alive && battleIsAir(unit) && battleIsRecon(unit));
   }
 
+  function battleIsReconOnMission(unit) {
+    return !!(battleIsReconPlane(unit) && !unit.airBase && unit.reconActiveRound);
+  }
+
   function battleReconAvailable(unit) {
     if (!battleIsReconPlane(unit) || !state.battle) return false;
     return !(unit.reconUsedRound && Number(unit.reconUsedRound) >= Number(state.battle.round || 0));
@@ -7438,7 +7442,9 @@
     battleDamageUnit(target, centerHp + 999);
     b3AddDamageFloat(target, centerHp + 999, '#ff3b2f');
     battleAliveUnits().forEach(function (u) {
-      if (u.id === target.id || u.airBase || battleIsAir(u)) return;
+      if (u.id === target.id) return;
+      // 核弹是唯一会伤到侦察中飞机的范围伤害。
+      if ((u.airBase || battleIsAir(u)) && !battleIsReconOnMission(u)) return;
       const d = battleHexDistance(u.c, u.r, target.c, target.r);
       if (d < 1 || d > 2) return;
       let dmg = d === 1 ? 4 : 2;
@@ -7735,7 +7741,7 @@
     battleBombCells(target, dir).forEach(function (cell) {
       if (cell.c === target.c && cell.r === target.r) return;
       battleAliveUnits().forEach(function (u) {
-        if (u.airBase || u.c !== cell.c || u.r !== cell.r) return;
+        if (u.airBase || battleIsReconOnMission(u) || u.c !== cell.c || u.r !== cell.r) return;
         if (list.indexOf(u) === -1) list.push(u);
       });
     });
@@ -7865,7 +7871,8 @@
 
   function battleRocketArea(target) {
     return battleAliveUnits().filter(function (u) {
-      return !u.airBase && battleHexDistance(u.c, u.r, target.c, target.r) <= 1;
+      return !u.airBase && !battleIsReconOnMission(u) &&
+        battleHexDistance(u.c, u.r, target.c, target.r) <= 1;
     });
   }
 
