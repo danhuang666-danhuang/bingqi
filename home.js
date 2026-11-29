@@ -89,6 +89,125 @@
     el.title = '发布构建时间 ' + date + ' ' + time + ' · ' + raw;
   }
 
+  /* ---------------- 主菜单背景音乐 ----------------
+   * 浏览器不允许无交互自动出声：先尝试 play；被拦下就等第一次点击/按键。
+   * 音乐只在主菜单响，进入编辑器 / 线上 / 军械库 / 百科 / 教程时暂停。 */
+  const menuMusic = document.getElementById('menu-music');
+  const menuMusicBtn = document.getElementById('menu-music-toggle');
+  const MUSIC_KEY = 'bingqi:menu-music';
+  const MUSIC_VOLUME = 0.3;
+  let musicWanted = true;
+  let musicBlocked = false;
+
+  try {
+    if (localStorage.getItem(MUSIC_KEY) === 'off') musicWanted = false;
+  } catch (e) { /* 隐私模式等，忽略 */ }
+
+  function menuMusicContext() {
+    if (!menuOpen) return false;
+    const cls = document.body.classList;
+    if (cls.contains('online-open') || cls.contains('armory-open') || cls.contains('codex-open')) return false;
+    const tutorial = document.getElementById('tutorial-screen');
+    if (tutorial && !tutorial.classList.contains('hidden')) return false;
+    return true;
+  }
+
+  function musicPlaying() {
+    return !!(menuMusic && !menuMusic.paused && !menuMusic.ended);
+  }
+
+  function updateMusicButton() {
+    if (!menuMusicBtn) return;
+    const on = musicPlaying();
+    menuMusicBtn.classList.toggle('is-on', on);
+    menuMusicBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    menuMusicBtn.title = on ? '关闭背景音乐' : '开启背景音乐';
+    menuMusicBtn.setAttribute('aria-label', on ? '关闭背景音乐' : '开启背景音乐');
+  }
+
+  function rememberMusicWanted() {
+    try {
+      localStorage.setItem(MUSIC_KEY, musicWanted ? 'on' : 'off');
+    } catch (e) { /* 隐私模式等，忽略 */ }
+  }
+
+  function playMenuMusic(force) {
+    if (!menuMusic || !musicWanted || !menuMusicContext() || document.hidden) return;
+    if (musicBlocked && !force) return;
+    if (!menuMusic.paused) {
+      updateMusicButton();
+      return;
+    }
+    menuMusic.volume = MUSIC_VOLUME;
+    musicBlocked = false;
+    try {
+      const p = menuMusic.play();
+      if (p && p.catch) {
+        p.catch(function () {
+          musicBlocked = true;
+          updateMusicButton();
+        });
+      }
+    } catch (e) {
+      musicBlocked = true;
+      updateMusicButton();
+    }
+  }
+
+  function pauseMenuMusic() {
+    if (menuMusic && !menuMusic.paused) menuMusic.pause();
+    updateMusicButton();
+  }
+
+  function syncMenuMusic() {
+    if (musicWanted && menuMusicContext() && !document.hidden) playMenuMusic(false);
+    else pauseMenuMusic();
+  }
+
+  function toggleMenuMusic() {
+    if (!menuMusic) return;
+    if (musicPlaying()) {
+      musicWanted = false;
+      rememberMusicWanted();
+      pauseMenuMusic();
+      return;
+    }
+    musicWanted = true;
+    musicBlocked = false;
+    rememberMusicWanted();
+    playMenuMusic(true);
+  }
+
+  function onMusicUnlock(e) {
+    document.removeEventListener('pointerdown', onMusicUnlock, true);
+    document.removeEventListener('keydown', onMusicUnlock, true);
+    const fromButton = !!(e && e.target && e.target.closest && e.target.closest('#menu-music-toggle'));
+    if (!fromButton) {
+      musicBlocked = false;
+      playMenuMusic(true);
+    }
+  }
+
+  function setupMenuMusic() {
+    if (!menuMusic) return;
+    menuMusic.volume = MUSIC_VOLUME;
+    menuMusic.addEventListener('play', function () { musicBlocked = false; updateMusicButton(); });
+    menuMusic.addEventListener('pause', updateMusicButton);
+    menuMusic.addEventListener('ended', updateMusicButton);
+    if (menuMusicBtn) menuMusicBtn.addEventListener('click', toggleMenuMusic);
+    document.addEventListener('pointerdown', onMusicUnlock, true);
+    document.addEventListener('keydown', onMusicUnlock, true);
+    document.addEventListener('visibilitychange', syncMenuMusic);
+    if (window.MutationObserver) {
+      new MutationObserver(syncMenuMusic).observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
+    updateMusicButton();
+    syncMenuMusic();
+  }
+
   /* ---------------- 显示主菜单 ---------------- */
   function show(options) {
     if (menuOpen && !(options && options.force)) return;
@@ -107,6 +226,7 @@
     setEditorInert(true);
     document.title = TITLE_MENU;
     refreshLocalDraft();
+    syncMenuMusic();
 
     requestAnimationFrame(function () {
       const target = lastMenuFocus && document.contains(lastMenuFocus) ? lastMenuFocus : menu;
@@ -127,6 +247,7 @@
     document.body.classList.remove('menu-open');
     setEditorInert(false);
     document.title = TITLE_EDITOR;
+    syncMenuMusic();
 
     // 菜单盖着的时候窗口尺寸可能变过，让编辑器重新量一次画布
     window.dispatchEvent(new Event('resize'));
@@ -312,6 +433,7 @@
       const isOpen = !tutorialScreen.classList.contains('hidden');
       if (isOpen === tutorialWasOpen) return;
       tutorialWasOpen = isOpen;
+      syncMenuMusic();
       if (isOpen) {
         menu.setAttribute('inert', '');
         try { tutorialScreen.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
@@ -340,6 +462,7 @@
   setEditorInert(true);
   refreshLocalDraft();
   refreshBuildLabel();
+  setupMenuMusic();
   requestAnimationFrame(function () {
     try { menu.focus({ preventScroll: true }); } catch (e) { menu.focus(); }
   });

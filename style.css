@@ -1504,3 +1504,36 @@ body.menu-open { background: #0b0e13; }
 #online-entry .online-entry-card { width: min(560px, 100%); }
 
 #online-entry .online-side-art img { aspect-ratio: 16 / 8.5; }
+
+/* ============================================================
+   主菜单背景音乐开关
+   ============================================================ */
+
+.menu-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.menu-music {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #5f6a78;
+  font: 10.5px/1 var(--mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.menu-music:hover { color: #d7a768; }
+.menu-music:focus-visible { outline: 1px solid #e0a458; outline-offset: 3px; }
+.menu-music .menu-music-note { font-size: 14px; line-height: 1; }
+.menu-music.is-on { color: #e0a458; }
+.menu-music.is-on .menu-music-note { text-shadow: 0 0 10px rgba(224, 164, 88, 0.6); }
+
+.menu-music-audio { display: none; }
