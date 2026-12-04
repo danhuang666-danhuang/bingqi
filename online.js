@@ -111,6 +111,7 @@
     battle: null,           // 战斗状态：activeSide / round / units / selectedId / ghost / counter
     battleSeq: 0,
     battleSeenAction: '',
+    endScreenShown: false,
     battleTip: null,
     prepData: null,         // window.PREP_DATA
     prepLoading: false,
@@ -5245,8 +5246,8 @@
         setTimeout(function () { battleShowTurnBanner(activePlayer.name, battle.round); }, 120);
       }
     }
-    if (battle && battle.ended && !battle.endScreenShown) {
-      battle.endScreenShown = true;
+    if (battle && battle.ended && !state.endScreenShown) {
+      state.endScreenShown = true;
       setTimeout(function () { battleShowEndScreen(); }, 220);
     }
 
@@ -9803,6 +9804,7 @@
   function battleShowEndScreen() {
     const b = state.battle;
     if (!b || !b.outcome || state.view !== 'room') return;
+    state.endScreenShown = true;
     let screen = el('battle-end-screen');
     if (!screen) {
       screen = document.createElement('section');
@@ -11308,6 +11310,7 @@
 
   function enterBattle() {
     if (state.phase !== 'deploy') return;
+    state.endScreenShown = false;
     state.phase = 'battle';
     state.battle = initBattleState();
     if (state.net && state.role === 'host') {
@@ -15232,6 +15235,7 @@
 
   function resetRoom() {
     if (state.tutorial) clearTutorialState();
+    state.endScreenShown = false;
     clearJoinTimer();
     state.host = null;
     state.hostSeen = 0;
@@ -15527,6 +15531,11 @@
       if (nextPhase === 'prepare' && wasPhase === 'lobby') pushLog('双方阵营已确认，进入战前准备');
       if (nextPhase === 'deploy' && wasPhase !== 'deploy') pushLog('双方配置确认，进入部署阶段');
       renderRoom();
+      // 客机不会执行房主的 battleFinishBattle，只能靠房主状态补开结算页。
+      if (state.battle && state.battle.ended && state.battle.outcome && !state.tutorial &&
+          !state.endScreenShown) {
+        setTimeout(function () { battleShowEndScreen(); }, 0);
+      }
     }
   }
 
