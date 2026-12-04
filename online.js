@@ -9596,9 +9596,11 @@
           lethal: !target.alive,
           historyId: historyId,
         };
+        // 反击面板先出来，不跟着伤害飘字/血条动画一起等。
+        try { renderBattleCounter(); } catch (e) { /* ignore */ }
       } else {
         b.counter = null;
-        b.log.push(target.name + ' 没有可见的反击目标');
+        b.log.push(target.name + (target.alive ? ' 没有可见的反击目标' : ' 已被击毁，无法反击'));
       }
       // 伤害与血量必须立即结算，不能被攻击特效的播放时长拖住。
       battleScheduleDamageVisual(target, actualLoss, fxDelay, '#ff6b57');
