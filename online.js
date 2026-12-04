@@ -7631,6 +7631,7 @@
       });
     });
     const survivors = attackers.filter(function (a) { return a.alive; });
+    let mainHistoryId = '';
     if (survivors.length || groundSupport.length) {
       const bombTargets = ai.dir != null ? battleBombTargets(target, ai.dir) : [target];
       const logs = [];
@@ -7652,17 +7653,32 @@
         const dmg = battleRollDamage(raw);
         battleDamageUnit(tgt, dmg);
         b3AddDamageFloat(tgt, dmg, '#ff6b57');
-        battleHistoryAdd({
+        const historyId = battleHistoryAdd({
           attackers: survivors.map(function (a) { return a.name; })
             .concat(groundSupport.map(function (p) { return p.name; })),
           target: tgt.name, targetId: tgt.id, damage: Number(dmg) || 0,
           cell: { c: tgt.c, r: tgt.r }, side: target.side === 'attacker' ? 'defender' : 'attacker',
         });
+        if (tgt.id === target.id) mainHistoryId = historyId;
         logs.push(tgt.name + ' -' + battleFmt(dmg) + '（' + battleFmt(raw) + '）');
       });
       b.log.push('空袭命中 ' + target.name + '：' + logs.join('；'));
     } else {
       b.log.push('空袭被拦截机击退，目标未受损');
+    }
+    // 拦截结束后，地面参战单位仍可能遭到目标反击。
+    if (target.alive && !target.confused && groundSupport.length) {
+      const counterTargets = battleCounterTargets(target, groundSupport.map(function (p) { return p.id; }));
+      if (counterTargets.length) {
+        b.counter = {
+          counterUnitId: target.id,
+          chooserSide: target.side,
+          targetIds: counterTargets.map(function (u) { return u.id; }),
+          lethal: false,
+          historyId: mainHistoryId,
+        };
+        try { renderBattleCounter(); } catch (e) { /* ignore */ }
+      }
     }
     attackers.forEach(function (a) {
       if (!battleAirLockedParticipant(target, a)) {
