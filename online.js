@@ -9301,7 +9301,7 @@
         const hpBefore = Number(target.hp) || 0;
         battleDamageUnit(target, dmg);
         const actualLoss = Math.max(0, hpBefore - (Number(target.hp) || 0));
-        battleHistoryAdd({
+        const historyId = battleHistoryAdd({
           attackers: parts.map(function (p) { return p.name; }),
           target: target.name, targetId: target.id, damage: Number(actualLoss) || 0,
           cell: { c: target.c, r: target.r }, side: unit.side,
@@ -9319,7 +9319,28 @@
         target.lockedBy = [];
         target.lockCosts = {};
         b.selectedId = null;
-        b.counter = null;
+        if (!target.alive) {
+          b.counter = null;
+          b.log.push(target.name + ' 已被击毁，无法反击');
+        } else if (target.confused) {
+          b.counter = null;
+          b.log.push(target.name + ' 处于混乱，无法反击');
+        } else {
+          const counterTargets = battleCounterTargets(target, participants);
+          if (counterTargets.length) {
+            b.counter = {
+              counterUnitId: target.id,
+              chooserSide: target.side,
+              targetIds: counterTargets.map(function (u) { return u.id; }),
+              lethal: false,
+              historyId: historyId,
+            };
+            try { renderBattleCounter(); } catch (e) { /* ignore */ }
+          } else {
+            b.counter = null;
+            b.log.push(target.name + ' 没有可见的反击目标');
+          }
+        }
         b.log.push(unit.name + ' 集火曲射 ' + target.name + '：' + battleFmt(actualLoss) + '（' + cost + ' 行动力）');
         // 炮兵集火也把每个参战单位的特效补上：火炮打抛物线，直射队友打各自的弹道。
         const focusArtyUnits = parts.filter(function (p) {
