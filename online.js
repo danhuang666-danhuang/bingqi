@@ -8606,6 +8606,11 @@
     if (!state.battle || !action) return;
     const b = state.battle;
     if (b.winner) return;
+    // 增援配卡/部署双方同时进行，不受当前行动玩家限制。
+    if (String(action.type || '').indexOf('reinforce') === 0) {
+      battleApplyReinforce(action);
+      return;
+    }
     // 反击 / 选朝向 / 空中拦截是防守方的响应动作，不能因为“当前行动方”不是他而被拒。
     const actionSide = normalizeSide(action.side);
     const pendingOwner = !!(
