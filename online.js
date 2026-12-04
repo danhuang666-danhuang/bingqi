@@ -9563,6 +9563,24 @@
         });
       }
       const participantsUnits = participants.map(battleUnitById).filter(Boolean);
+      const airFocusParts = action.type === 'focus'
+        ? participantsUnits.filter(function (p) { return battleIsAir(p); })
+        : [];
+      const artyFocusParts = action.type === 'focus'
+        ? participantsUnits.filter(function (p) { return !battleIsAir(p) && battleArtilleryIsIndirect(p, target); })
+        : [];
+      const directFocusParts = participantsUnits.filter(function (p) {
+        return !battleIsAir(p) && !battleArtilleryIsIndirect(p, target);
+      });
+      let extraAirRaw = 0;
+      if (airFocusParts.length && !battleIsNight()) {
+        const info = battleInfoFor(target);
+        airFocusParts.forEach(function (a) {
+          const stats = battleAirGroundStats(a);
+          const base = battleIsTransportTarget(target) ? stats.soft : (battleHasArmor(info) ? stats.hard : stats.soft);
+          extraAirRaw += base * (battleAirSuperiorityFor(a, target) ? 1.5 : 1) * (1 - battleProtectAt(target.c, target.r));
+        });
+      }
       const facingInfo = battleAutoFacing(target, participantsUnits);
       let facing = Number(action.facing);
       const hasChosenFacing = isFinite(facing) && facing >= 0 && facing <= 5;
@@ -9586,13 +9604,26 @@
       const calc = resolved.calc;
       const cost = battleAttackCost(unit, target);
       if (unit.mp < cost) return;
-      const dmg = resolved.dmg;
+      const dmg = battleRollDamage(calc.raw + extraAirRaw);
       const hpBefore = Number(target.hp) || 0;
       const dealt = battleDamageUnit(target, dmg);
       const actualLoss = Math.max(0, hpBefore - (Number(target.hp) || 0));
       // 先只让炮弹飞；命中后再刷新血量 / 朝向 / 死亡动画和伤害数字。
       let fxDelay = 0;
-      try { fxDelay = b3StartTankVolley(calc.parts, target); } catch (e) { fxDelay = 0; }
+      try {
+        const d = b3StartTankVolley(directFocusParts.map(function (p) {
+          return { unit: p, indirect: false, soft: !battleHasArmor(battleInfoFor(target)) };
+        }), target, 0.03);
+        fxDelay = Math.max(fxDelay, Number(d) || 0);
+      } catch (e) { fxDelay = 0; }
+      try {
+        const d = b3StartArtilleryStrike(artyFocusParts, target);
+        fxDelay = Math.max(fxDelay, Number(d) || 0);
+      } catch (e) { /* ignore */ }
+      if (airFocusParts.length && !battleIsNight()) {
+        airFocusParts.forEach(function (a, i) { b3StartAirFlight(a, target, null, i * 0.26); });
+        fxDelay = Math.max(fxDelay, 1.0);
+      }
       const historyId = battleHistoryAdd({
         attackers: participantsUnits.map(function (u) { return u.name; }),
         target: target.name, targetId: target.id, damage: Number(actualLoss) || 0,
@@ -9611,15 +9642,21 @@
         }
       }
       unit.mp -= cost;
+      airFocusParts.forEach(function (a) {
+        if (!battleAirLockedParticipant(target, a)) {
+          a.mp = Math.max(0, a.mp - battleAirActionCost(a, target, 'bomb'));
+        }
+      });
       battleActionLockUnit(unit);
       b.selectedId = null;
       b.log.push(unit.name + (action.type === 'focus' ? ' 集火 ' : ' 攻击 ') + target.name +
-        '：' + battleFmt(calc.raw) + ' → ' + battleFmt(actualLoss) +
+        '：' + battleFmt(calc.raw + extraAirRaw) + ' → ' + battleFmt(actualLoss) +
         '（穿透 ' + battleFmt(calc.pen) + '，地形 -' + Math.round(calc.protect * 100) + '%' +
         (calc.night < 1 ? '，夜间' : '') + '，' + cost + ' 行动力）');
       // 混乱单位被击中直接消灭，且不能再反击；本次被集火打出混乱也同样无法反击。
       const cannotCounter = !!target.confused && target.alive;
-      const counterTargets = cannotCounter ? [] : battleCounterTargets(target, participants);
+      const counterTargets = cannotCounter ? [] : battleCounterTargets(target,
+        participantsUnits.filter(function (p) { return !battleIsAir(p); }).map(function (p) { return p.id; }));
       if (cannotCounter) {
         b.counter = null;
         b.log.push(target.name + ' 处于混乱，无法反击');
