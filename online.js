@@ -7666,15 +7666,15 @@
     } else {
       b.log.push('空袭被拦截机击退，目标未受损');
     }
-    // 拦截结束后，地面参战单位仍可能遭到目标反击。
-    if (target.alive && !target.confused && groundSupport.length) {
+    // 拦截结束后，地面参战单位仍可能遭到目标反击；目标被消灭也能打出最后一击。
+    if (groundSupport.length && (!target.confused || !target.alive)) {
       const counterTargets = battleCounterTargets(target, groundSupport.map(function (p) { return p.id; }));
       if (counterTargets.length) {
         b.counter = {
           counterUnitId: target.id,
           chooserSide: target.side,
           targetIds: counterTargets.map(function (u) { return u.id; }),
-          lethal: false,
+          lethal: !target.alive,
           historyId: mainHistoryId,
         };
         try { renderBattleCounter(); } catch (e) { /* ignore */ }
@@ -8997,7 +8997,7 @@
         hitLogs.push(tgt.name + ' -' + battleFmt(actualLoss) + '（' + battleFmt(raw) + '）');
       });
       // 空中集火里的地面参战单位会被目标反击；纯飞机轰炸仍然没有反击。
-      if (groundParts.length && !target.confused) {
+      if (groundParts.length && (!target.confused || !target.alive)) {
         const counterTargets = battleCounterTargets(target, groundParts.map(function (p) { return p.id; }));
         if (counterTargets.length) {
           b.counter = {
@@ -9008,6 +9008,7 @@
             historyId: mainHistoryId,
             airSuperiority: !!attackAirSuperiority,
           };
+          try { renderBattleCounter(); } catch (e) { /* ignore */ }
         } else {
           b.counter = null;
         }
@@ -9335,10 +9336,7 @@
         target.lockedBy = [];
         target.lockCosts = {};
         b.selectedId = null;
-        if (!target.alive) {
-          b.counter = null;
-          b.log.push(target.name + ' 已被击毁，无法反击');
-        } else if (target.confused) {
+        if (target.confused && target.alive) {
           b.counter = null;
           b.log.push(target.name + ' 处于混乱，无法反击');
         } else {
@@ -9348,7 +9346,7 @@
               counterUnitId: target.id,
               chooserSide: target.side,
               targetIds: counterTargets.map(function (u) { return u.id; }),
-              lethal: false,
+              lethal: !target.alive,
               historyId: historyId,
             };
             try { renderBattleCounter(); } catch (e) { /* ignore */ }
@@ -9458,7 +9456,7 @@
           const directParts = parts.filter(function (p) {
             return p && !battleArtilleryIsIndirect(p, target);
           });
-          const cannotCounter = !!target.confused;
+          const cannotCounter = !!target.confused && target.alive;
           let counterTargets = cannotCounter ? [] : battleCounterTargets(target, directParts.map(function (p) { return p.id; }));
           // 集火中直接参与锁定/攻击的单位必须能触发反击；视野异常时保留直接参与者兜底。
           if (!cannotCounter && !counterTargets.length && action.type === 'focus' && directParts.length) {
@@ -9620,7 +9618,7 @@
         '（穿透 ' + battleFmt(calc.pen) + '，地形 -' + Math.round(calc.protect * 100) + '%' +
         (calc.night < 1 ? '，夜间' : '') + '，' + cost + ' 行动力）');
       // 混乱单位被击中直接消灭，且不能再反击；本次被集火打出混乱也同样无法反击。
-      const cannotCounter = !!target.confused;
+      const cannotCounter = !!target.confused && target.alive;
       const counterTargets = cannotCounter ? [] : battleCounterTargets(target, participants);
       if (cannotCounter) {
         b.counter = null;
