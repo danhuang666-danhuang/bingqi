@@ -8684,6 +8684,19 @@
         const airSupMod = b.counter.airSuperiority ? 0.5 : 1;
         const dmg = battleRollDamage(calc.raw * airSupMod);
         battleDamageUnit(au, dmg);
+        // 反击复用进攻特效：由反击单位朝被反击单位打一发/一轮。
+        try {
+          if (battleIsAir(cu)) {
+            b3StartAirFlight(cu, au, null, 0);
+          } else if (battleArtillerySpec(cu)) {
+            b3StartArtilleryStrike([cu], [au]);
+          } else {
+            b3StartTankVolley([{
+              unit: cu, indirect: false,
+              soft: !battleHasArmor(battleInfoFor(au)),
+            }], au, 0);
+          }
+        } catch (e) { /* 特效失败不能影响反击结算 */ }
         b.log.push(cu.name + ' 反击 ' + au.name + '：' + battleFmt(calc.raw * airSupMod) + ' → ' + battleFmt(dmg) +
           (airSupMod < 1 ? '（敌方空中优势，反击减半）' : ''));
         battleHistoryCounter(b.counter.historyId, {
