@@ -35,8 +35,8 @@ window.TERRAINS = [
   },
   {
     id: 'rail', name: '铁路', key: '3',
-    fill: '#e5e1d5', line: '#c5c1b1', ink: '#6d6659',
-    color3d: 0xc0b9a4,
+    fill: '#9aa4ad', line: '#5f6a74', ink: '#2f363d',
+    color3d: 0x8d979f,
     linear: true,
     rule: { move: 1, moveMech: 0.5, protect: 0, blocksSight: false, urban: false, riverReset: false, chaos: 0 },
     limit: '视同道路',
