@@ -5973,12 +5973,22 @@
     }).length;
   }
 
+  const REINFORCE_ENTRY_CACHE = {};
+
   function battleReinforceEntries(side, phase) {
     phase = String(phase || '').toLowerCase();
     const data = prepFaction(side);
     const div = battleReinforceData(side, phase);
     const out = [];
     if (!data || !div) return out;
+    const used = (state.battle && state.battle.usedDivisions && state.battle.usedDivisions[side]) || [];
+    const prep = sidePrep(side);
+    const corps = prepCorps(data, prep);
+    const corpsKey = corps && corps.units ? corps.units.map(function (u) {
+      return u.name + ':' + battleCorpsUsed(side, u.name);
+    }).join(',') : '';
+    const cacheKey = side + '|' + phase + '|' + div.id + '|' + used.join(',') + '|' + corpsKey;
+    if (REINFORCE_ENTRY_CACHE[cacheKey]) return REINFORCE_ENTRY_CACHE[cacheKey];
     const keys = div.type === 'armored' ? ['C'] : ['A', 'B'];
     keys.forEach(function (key) {
       (div.pool && div.pool[key] || []).forEach(function (u) {
@@ -5987,8 +5997,6 @@
         else out.push({ name: u.name, max: u.max, info: prepUnitInfo(data, u.name) });
       });
     });
-    const prep = sidePrep(side);
-    const corps = prepCorps(data, prep);
     if (corps && corps.units) {
       corps.units.forEach(function (u) {
         const left = Math.max(0, Number(u.max) - battleCorpsUsed(side, u.name));
@@ -5998,6 +6006,7 @@
         else out.push({ name: u.name, max: left, info: prepUnitInfo(data, u.name) });
       });
     }
+    REINFORCE_ENTRY_CACHE[cacheKey] = out;
     return out;
   }
 
