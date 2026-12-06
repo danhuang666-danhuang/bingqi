@@ -34,8 +34,8 @@
   /* 建筑：场景里可破坏的东西。现在只有指挥所（从部署页挪过来）和通用建筑，
    * 等模型做好之后把 shape 换成模型即可。一格最多一个建筑。 */
   const BUILDINGS = [
-    { id: 'hqA', name: '进攻方指挥所', short: '攻指', color: '#e0a458', model: 'hq', shape: 'plate', glyph: 'hq', unique: true },
-    { id: 'hqD', name: '防守方指挥所', short: '守指', color: '#4a86e0', model: 'hq', shape: 'plate', glyph: 'hq', unique: true },
+    { id: 'hqA', name: '进攻方指挥所', short: '攻指', color: '#e0a458', model: 'hq', shape: 'plate', glyph: 'hq' },
+    { id: 'hqD', name: '防守方指挥所', short: '守指', color: '#4a86e0', model: 'hq', shape: 'plate', glyph: 'hq' },
     { id: 'bunker', name: '碉堡', short: '碉堡', color: '#8d97a5', model: 'bunker', shape: 'plate', glyph: 'bunker' },
     { id: 'trench', name: '战壕', short: '战壕', color: '#a08565', model: 'trench', shape: 'plate', glyph: 'trench' },
     { id: 'bridge', name: '桥', short: '桥', color: '#c8a469', model: 'bridge', shape: 'plate', glyph: 'bridge' },
