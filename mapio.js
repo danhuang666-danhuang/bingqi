@@ -96,6 +96,10 @@
         .map(function (p) { return [p.c, p.r]; }),
       hqA: d.hqA ? [d.hqA.c, d.hqA.r] : null,
       hqD: d.hqD ? [d.hqD.c, d.hqD.r] : null,
+      hqs: (d.hqs && d.hqs.length ? d.hqs : (d.hqA ? [d.hqA] : []))
+        .map(function (p) { return [p.c, p.r]; }),
+      hqsD: (d.hqsD && d.hqsD.length ? d.hqsD : (d.hqD ? [d.hqD] : []))
+        .map(function (p) { return [p.c, p.r]; }),
       zone: [],
     };
     if (d.zone && d.zone.size) {
@@ -120,7 +124,7 @@
   }
 
   function parseDeploy(raw, cols, rows, warnings) {
-    const d = { spawn: null, spawnD: null, spawns: [], spawnsD: [], hqA: null, hqD: null, zone: new Set(), airA: [], airD: [], buildings: [] };
+    const d = { spawn: null, spawnD: null, spawns: [], spawnsD: [], hqA: null, hqD: null, hqs: [], hqsD: [], zone: new Set(), airA: [], airD: [], buildings: [] };
     if (!raw || typeof raw !== 'object') return d;
 
     function spawnList(primary, listKey) {
@@ -146,8 +150,10 @@
     d.spawnsD = spawnList(raw.spawnD, 'spawnsD');
     d.spawn = d.spawns[0] || null;
     d.spawnD = d.spawnsD[0] || null;
-    d.hqA = point(raw.hqA, cols, rows);
-    d.hqD = point(raw.hqD, cols, rows);
+    d.hqs = spawnList(raw.hqA, 'hqs');
+    d.hqsD = spawnList(raw.hqD, 'hqsD');
+    d.hqA = d.hqs[0] || null;
+    d.hqD = d.hqsD[0] || null;
 
     let dropped = 0;
     if (Array.isArray(raw.zone)) {

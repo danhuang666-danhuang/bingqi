@@ -492,8 +492,8 @@
     };
     (d.spawns || (d.spawn ? [d.spawn] : [])).forEach(function (p) { flagAt(p, '#e0573f', 'pennant'); });
     (d.spawnsD || (d.spawnD ? [d.spawnD] : [])).forEach(function (p) { flagAt(p, '#4a86e0', 'pennant'); });
-    flagAt(d.hqA, '#e0a458', 'hq');
-    flagAt(d.hqD, '#4a86e0', 'hq');
+    (d.hqs || (d.hqA ? [d.hqA] : [])).forEach(function (p) { flagAt(p, '#e0a458', 'hq'); });
+    (d.hqsD || (d.hqD ? [d.hqD] : [])).forEach(function (p) { flagAt(p, '#4a86e0', 'hq'); });
   }
 
   /* ---------------- 部署阶段：数据、逐圈规则、绘制 ---------------- */
@@ -1553,8 +1553,8 @@
     }
     (d.spawns || (d.spawn ? [d.spawn] : [])).forEach(function (p) { addFlag(p, 0xe0573f, 'spawn'); });
     (d.spawnsD || (d.spawnD ? [d.spawnD] : [])).forEach(function (p) { addFlag(p, 0x4a86e0, 'spawn'); });
-    addFlag(d.hqA, 0xe0a458, 'hq');
-    addFlag(d.hqD, 0x4a86e0, 'hq');
+    (d.hqs || (d.hqA ? [d.hqA] : [])).forEach(function (p) { addFlag(p, 0xe0a458, 'hq'); });
+    (d.hqsD || (d.hqD ? [d.hqD] : [])).forEach(function (p) { addFlag(p, 0x4a86e0, 'hq'); });
 
     b.mapRef = state.map;
     fitBattle3D();
@@ -6275,19 +6275,43 @@
         alive: true, lockedBy: [], airBase: !!u.airBase,
       };
     });
-    const hqD = state.map && state.map.deploy ? state.map.deploy.hqD : null;
-    if (hqD) {
-      const hc = Array.isArray(hqD) ? hqD[0] : hqD.c;
-      const hr = Array.isArray(hqD) ? hqD[1] : hqD.r;
-      if (isFinite(hc) && isFinite(hr)) {
+    function battleHQPoints(side) {
+      const d = state.map && state.map.deploy ? state.map.deploy : null;
+      const out = [];
+      const seen = {};
+      const add = function (raw) {
+        if (!raw) return;
+        const c = Array.isArray(raw) ? Number(raw[0]) : Number(raw.c);
+        const r = Array.isArray(raw) ? Number(raw[1]) : Number(raw.r);
+        if (!isFinite(c) || !isFinite(r) || c < 0 || r < 0 || c >= state.map.cols || r >= state.map.rows) return;
+        const k = r * state.map.cols + c;
+        if (seen[k]) return;
+        seen[k] = true;
+        out.push({ c: c, r: r });
+      };
+      if (d) {
+        const list = side === 'defender' ? (d.hqsD || d.hqD) : (d.hqs || d.hqA);
+        if (Array.isArray(list)) {
+          if (Array.isArray(list[0])) list.forEach(add);
+          else add(list);
+        } else add(list);
+        (d.buildings || []).forEach(function (b) {
+          if (b.t === (side === 'defender' ? 'hqD' : 'hqA')) add(b);
+        });
+      }
+      return out;
+    }
+    ['attacker', 'defender'].forEach(function (side) {
+      battleHQPoints(side).forEach(function (p, i) {
         units.push({
-          id: 'hq-defender', side: 'defender', name: '守方指挥部',
-          c: Number(hc), r: Number(hr), faction: 'de',
+          id: 'hq-' + side + '-' + (i + 1), side: side,
+          name: (side === 'defender' ? '守方指挥部' : '攻方指挥部') + (i ? ' ' + (i + 1) : ''),
+          c: p.c, r: p.r, faction: sideFaction(side),
           hp: 9, maxHp: 9, mp: 0, maxMp: 0,
           alive: true, lockedBy: [], isHQ: true, hqInitial: true, airBase: false,
         });
-      }
-    }
+      });
+    });
     const battle = {
       round: 1,
       roundLimit: state.map && state.map.roundLimit ? state.map.roundLimit : null,
@@ -8176,14 +8200,24 @@
   function battleCheckHQVictory() {
     const b = state.battle;
     if (!b || b.winner) return;
-    const hqUnits = b.units.filter(function (u) { return u.isHQ; });
-    if (!hqUnits.length) return;
-    if (hqUnits.some(function (u) { return u.alive; })) return;
-    battleFinishBattle(b, {
-      attacker: '大获全胜', defender: '完全失败', winner: 'attacker',
+    const bySide = { attacker: [], defender: [] };
+    (b.units || []).forEach(function (u) {
+      if (u.isHQ) bySide[u.side].push(u);
     });
-    b.log.push('守方指挥部被摧毁，进攻方获得胜利');
-    toast('进攻方胜利：守方指挥部被摧毁');
+    let loser = '';
+    ['attacker', 'defender'].forEach(function (side) {
+      if (loser || !bySide[side].length) return;
+      if (bySide[side].every(function (u) { return !u.alive; })) loser = side;
+    });
+    if (!loser) return;
+    const winner = otherSide(loser);
+    const labels = winner === 'attacker'
+      ? { attacker: '大获全胜', defender: '完全失败', winner: 'attacker' }
+      : { attacker: '完全失败', defender: '大获全胜', winner: 'defender' };
+    battleFinishBattle(b, labels);
+    b.winReason = (loser === 'attacker' ? '攻方' : '守方') + '全部指挥部被摧毁';
+    b.log.push(b.winReason);
+    toast('战斗结束：' + b.winReason);
   }
 
   function battleRecordKill(unit) {
@@ -9987,14 +10021,19 @@
   function battleCheckRoundLimit(b, finishedRound) {
     const limit = Number(b && b.roundLimit) || 0;
     if (!limit || Number(finishedRound) < limit) return false;
-    const hqAlive = (b.units || []).some(function (u) {
-      return u.isHQ && u.side === 'defender' && u.alive;
+    const bySide = { attacker: [], defender: [] };
+    (b.units || []).forEach(function (u) { if (u.isHQ) bySide[u.side].push(u); });
+    let loser = '';
+    ['attacker', 'defender'].forEach(function (side) {
+      if (loser || !bySide[side].length) return;
+      if (bySide[side].every(function (u) { return !u.alive; })) loser = side;
     });
-    if (!hqAlive) {
-      battleFinishBattle(b, {
-        attacker: '大获全胜', defender: '完全失败', winner: 'attacker',
-      });
-      b.winReason = '守方指挥部已被摧毁';
+    if (loser) {
+      const winner = otherSide(loser);
+      battleFinishBattle(b, winner === 'attacker'
+        ? { attacker: '大获全胜', defender: '完全失败', winner: 'attacker' }
+        : { attacker: '完全失败', defender: '大获全胜', winner: 'defender' });
+      b.winReason = (loser === 'attacker' ? '攻方' : '守方') + '全部指挥部已被摧毁';
       b.log.push('第 ' + limit + ' 回合结束：' + b.winReason);
       return true;
     }
