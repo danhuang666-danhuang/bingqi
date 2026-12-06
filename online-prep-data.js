@@ -6963,3 +6963,12 @@ Object.assign(window.PREP_DATA.factions.uk.units, {"步兵营":{"price":25,"hp":
     d.pool.B = [{"name":"T60轻坦营","max":2},{"name":"85防空炮营","max":1}];
   }
 })();
+
+(function(){
+  ['de-16lwfd','ussr-4gds-abn'].forEach(function(id){
+    ['de','ussr'].forEach(function(f){
+      var d=window.PREP_DATA.factions[f].divisions.filter(function(x){return x.id===id;})[0];
+      if(d) d.noAirborne=true;
+    });
+  });
+})();

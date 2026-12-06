@@ -5768,7 +5768,7 @@
 
   function battleReinforceIsAirborne(side, phase) {
     const div = battleReinforceData(side, phase);
-    return !!(div && div.type === 'airborne');
+    return !!(div && div.type === 'airborne' && !div.noAirborne);
   }
 
   function battleAirborneCenters(side) {
