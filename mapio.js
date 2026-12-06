@@ -13,6 +13,7 @@
  *     "grid":  { "move": [...], "moveMech": [...], "protect": [...] },  // 逐格属性，与 cells 同序
  *     "deploy": {
  *       "spawn": [c,r], "hqA": [c,r], "hqD": [c,r], "zone": [[c,r], ...],
+ *       "spawnD": [c,r],                                // 防守方出生点（增援进场）
  *       "airA": [[c,r], ...], "airD": [[c,r], ...],     // 双方飞机进场点（只能在地图边缘）
  *       "buildings": [[c,r,"hqA"], ...]                 // 建筑（可破坏），一格一个；hqA/hqD 同时写进老字段
  *     },
@@ -90,6 +91,7 @@
     if (!d) return null;
     const out = {
       spawn: d.spawn ? [d.spawn.c, d.spawn.r] : null,
+      spawnD: d.spawnD ? [d.spawnD.c, d.spawnD.r] : null,
       hqA: d.hqA ? [d.hqA.c, d.hqA.r] : null,
       hqD: d.hqD ? [d.hqD.c, d.hqD.r] : null,
       zone: [],
@@ -116,10 +118,11 @@
   }
 
   function parseDeploy(raw, cols, rows, warnings) {
-    const d = { spawn: null, hqA: null, hqD: null, zone: new Set(), airA: [], airD: [], buildings: [] };
+    const d = { spawn: null, spawnD: null, hqA: null, hqD: null, zone: new Set(), airA: [], airD: [], buildings: [] };
     if (!raw || typeof raw !== 'object') return d;
 
     d.spawn = point(raw.spawn, cols, rows);
+    d.spawnD = point(raw.spawnD, cols, rows);
     d.hqA = point(raw.hqA, cols, rows);
     d.hqD = point(raw.hqD, cols, rows);
 

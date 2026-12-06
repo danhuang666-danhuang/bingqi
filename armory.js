@@ -612,15 +612,12 @@
   }
 
   /* ---------------- 模型文件 ----------------
-   * 两级：
-   *   1) 按单位分包 armory-models/unit/u-XXXX.js（每个 ~230KB，索引 armory-models/unit-index.js）
-   *      —— 军械库和对战都用这个，点开哪个单位只下那一个；
-   *   2) 按兵种分包 armory-models/<国家>-<年代>-<兵种>.js（1~2.6MB）
-   *      —— 没有单文件索引时退回这里，保证不会缺模型。
+   * 只按单位分包：armory-models/unit/u-XXXX.js（每个 ~230KB），
+   * 索引是 armory-models/unit-index.js（约 8KB，单位 key → 文件路径）。
+   * 军械库和对战共用这一套；点开哪个单位只下那一个文件。
+   * 2026-12 起不再保留「按兵种整包」的副本（原来 36MB 是重复数据）。
    */
   const MODEL_DIR = 'armory-models/';
-  const modelState = {};      // bag key -> 'loading' | 'ready' | 'error'
-  const modelWaiters = {};    // bag key -> [cb]
   const unitState = {};       // unit key -> 'loading' | 'ready' | 'error'
   const unitWaiters = {};     // unit key -> [cb]
 
@@ -634,9 +631,7 @@
 
   function unitModelRecord(key) {
     const per = window.ARMORY_UNIT_MODELS;
-    if (per && per[key]) return per[key];
-    const bag = modelBag(modelBagKey());
-    return bag ? bag[key] : null;
+    return (per && per[key]) || null;
   }
 
   let unitIndexState = '';
@@ -691,51 +686,12 @@
     });
   }
 
-  function modelBagKey() {
-    return state.country + '|' + state.era + '|' + state.cat;
-  }
-
-  function modelFile(key) {
-    return MODEL_DIR + key.split('|').join('-') + '.js';
-  }
-
-  function modelBag(key) {
-    const all = window.ARMORY_MODELS;
-    return (all && all[key]) || null;
-  }
-
-  function loadModels(key, cb) {
-    if (modelBag(key)) { cb(); return; }
-    const st = modelState[key];
-    if (st === 'loading') { (modelWaiters[key] = modelWaiters[key] || []).push(cb); return; }
-    if (st === 'error') { cb(); return; }
-
-    modelState[key] = 'loading';
-    modelWaiters[key] = [cb];
-    const s = document.createElement('script');
-    s.src = withStamp(modelFile(key));
-    s.async = false;
-    s.onload = function () {
-      modelState[key] = 'ready';
-      const q = modelWaiters[key] || [];
-      modelWaiters[key] = null;
-      q.forEach(function (fn) { try { fn(); } catch (e) { /* ignore */ } });
-    };
-    s.onerror = function () {
-      modelState[key] = 'error';
-      const q = modelWaiters[key] || [];
-      modelWaiters[key] = null;
-      q.forEach(function (fn) { try { fn(); } catch (e) { /* ignore */ } });
-    };
-    document.head.appendChild(s);
-  }
-
   function setViewHint(text) {
     const el = mount.querySelector('#ar-view-hint');
     if (el) el.textContent = text;
   }
 
-  /* 先保证模型文件在，再画：优先单个单位的文件（~230KB），没有再退回按兵种包 */
+  /* 先保证模型文件在，再画：每个单位一个文件（~230KB） */
   function showModelFor(unit) {
     if (!unit) { showModel(null); setViewHint('按住右键拖动旋转 · 滚轮缩放'); return; }
     const key = unitKeyOf(unit);
@@ -744,19 +700,8 @@
     loadUnitModel(key, function () {
       if (!state.open || state.view !== 'country') return;
       if (unitModelRecord(key)) { applyModel(currentUnit() || unit); return; }
-
-      // 单文件索引里没有（或索引没加载到）：退回整个兵种包
-      const bag = modelBagKey();
-      if (modelBag(bag)) { applyModel(currentUnit() || unit); return; }
-      loadModels(bag, function () {
-        if (!state.open || state.view !== 'country') return;
-        if (!modelBag(modelBagKey()) && !unitModelRecord(key)) {
-          showModel(null);
-          setViewHint('模型文件没找到（' + modelFile(bag) + '）');
-          return;
-        }
-        applyModel(currentUnit() || unit);
-      });
+      showModel(null);
+      setViewHint(unitState[key] === 'error' ? '模型文件加载失败，点一下单位重试' : '这个单位的模型还没导出');
     });
   }
 

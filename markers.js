@@ -23,7 +23,8 @@
 
   /* 部署工具。kind：cell = 单格标记，zone = 区域涂刷，air = 只能放在地图边缘的单格标记 */
   const TOOLS = [
-    { id: 'spawn', name: '进攻方出生点', short: '出生点', kind: 'cell', color: '#e0573f', shape: 'pennant' },
+    { id: 'spawn', name: '进攻方出生点', short: '攻出生', kind: 'cell', color: '#e0573f', shape: 'pennant' },
+    { id: 'spawnD', name: '防守方出生点', short: '守出生', kind: 'cell', color: '#4a86e0', shape: 'pennant' },
     { id: 'airA', name: '进攻方飞机进场点', short: '进攻飞机', kind: 'air', color: '#e0573f', shape: 'air' },
     { id: 'airD', name: '防守方飞机进场点', short: '防守飞机', kind: 'air', color: '#4a86e0', shape: 'air' },
     { id: 'zone', name: '防守方部署区', short: '部署区', kind: 'zone', color: '#4a86e0', shape: 'zone' },
@@ -51,13 +52,14 @@
   const ZONE_COLOR = '#4a86e0';
 
   function createDeploy() {
-    return { spawn: null, hqA: null, hqD: null, zone: new Set(), airA: [], airD: [], buildings: [] };
+    return { spawn: null, spawnD: null, hqA: null, hqD: null, zone: new Set(), airA: [], airD: [], buildings: [] };
   }
 
   function cloneDeploy(d) {
     if (!d) return createDeploy();
     return {
       spawn: d.spawn ? { c: d.spawn.c, r: d.spawn.r } : null,
+      spawnD: d.spawnD ? { c: d.spawnD.c, r: d.spawnD.r } : null,
       hqA: d.hqA ? { c: d.hqA.c, r: d.hqA.r } : null,
       hqD: d.hqD ? { c: d.hqD.c, r: d.hqD.r } : null,
       zone: new Set(d.zone),
@@ -68,7 +70,7 @@
   }
 
   function isEmpty(d) {
-    return !!d && !d.spawn && !d.hqA && !d.hqD && d.zone.size === 0 &&
+    return !!d && !d.spawn && !d.spawnD && !d.hqA && !d.hqD && d.zone.size === 0 &&
       (!d.airA || !d.airA.length) && (!d.airD || !d.airD.length);
   }
 
@@ -90,6 +92,7 @@
   function cellTool(d, c, r, cols) {
     if (!d) return null;
     if (sameCell(d.spawn, c, r)) return 'spawn';
+    if (sameCell(d.spawnD, c, r)) return 'spawnD';
     if (sameCell(d.hqA, c, r)) return 'hqA';
     if (sameCell(d.hqD, c, r)) return 'hqD';
     if (hasAir(d, 'airA', c, r)) return 'airA';
@@ -104,6 +107,11 @@
     if (toolId === 'spawn') {
       if (sameCell(d.spawn, c, r)) return false;
       d.spawn = { c: c, r: r };
+      return true;
+    }
+    if (toolId === 'spawnD') {
+      if (sameCell(d.spawnD, c, r)) return false;
+      d.spawnD = { c: c, r: r };
       return true;
     }
     if (toolId === 'hqA') {
@@ -178,6 +186,7 @@
   function removeAt(d, c, r, cols) {
     let changed = false;
     if (sameCell(d.spawn, c, r)) { d.spawn = null; changed = true; }
+    if (sameCell(d.spawnD, c, r)) { d.spawnD = null; changed = true; }
     if (sameCell(d.hqA, c, r)) { d.hqA = null; changed = true; }
     if (sameCell(d.hqD, c, r)) { d.hqD = null; changed = true; }
     if (d.zone.delete(r * cols + c)) changed = true;
