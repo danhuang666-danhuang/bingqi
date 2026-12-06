@@ -490,6 +490,7 @@
       drawFlag(ctx, offX + (q[0] - b.minX * scale), toScreenY(q[1]), scale, color, kind);
     };
     flagAt(d.spawn, '#e0573f', 'pennant');
+    flagAt(d.spawnD, '#4a86e0', 'pennant');
     flagAt(d.hqA, '#e0a458', 'hq');
     flagAt(d.hqD, '#4a86e0', 'hq');
   }
@@ -1550,6 +1551,7 @@
       b.flagGroup.add(g);
     }
     addFlag(d.spawn, 0xe0573f, 'spawn');
+    addFlag(d.spawnD, 0x4a86e0, 'spawn');
     addFlag(d.hqA, 0xe0a458, 'hq');
     addFlag(d.hqD, 0x4a86e0, 'hq');
 
@@ -5378,8 +5380,9 @@
     const end = el('online-battle-end-turn');
     if (undo) undo.disabled = !deploy || !captain || ready || placed <= 0;
     if (done) {
+      const deployInfo = deployEligibleFor(side);
       done.textContent = ready ? '已部署完成' : '部署完成';
-      done.disabled = !deploy || !captain || ready || remainCount > 0;
+      done.disabled = !deploy || !captain || ready || (remainCount > 0 && deployInfo.cells.length > 0);
       done.classList.toggle('hidden', !deploy);
     }
     if (end) {
@@ -5488,11 +5491,23 @@
     return canDeploySide(myDeploySide());
   }
 
-  function deployDistances() {
+  function deploySpawnFor(side) {
     const map = state.map;
-    const spawn = map && map.mode === 'attack' && map.deploy ? map.deploy.spawn : null;
+    const d = map && map.mode === 'attack' ? map.deploy : null;
+    if (!d) return null;
+    const raw = normalizeSide(side) === 'defender' ? d.spawnD : d.spawn;
+    if (!raw) return null;
+    return Array.isArray(raw) ? { c: raw[0], r: raw[1] } : raw;
+  }
+
+  function deployDistances(side) {
+    const map = state.map;
+    side = normalizeSide(side) || 'attacker';
+    const spawn = deploySpawnFor(side);
     if (!spawn) return null;
-    if (state.deployDist && state.deployDist.map === map) return state.deployDist.dist;
+    if (state.deployDist && state.deployDist.map === map && state.deployDist.side === side) {
+      return state.deployDist.dist;
+    }
     const n = map.cols * map.rows;
     const dist = new Array(n);
     for (let i = 0; i < n; i++) dist[i] = -1;
@@ -5514,11 +5529,11 @@
         queue[tail++] = ni;
       }
     }
-    state.deployDist = { map: map, dist: dist };
+    state.deployDist = { map: map, side: side, dist: dist };
     return dist;
   }
 
-  // 当前这一方还能放的格子。进攻方按“先布满当前圈，再下一圈”返回当前圈。
+  // 当前这一方还能放的格子：双方都从各自出兵点向外逐圈，最多半径 3。
   function deployEligibleFor(side, units) {
     side = normalizeSide(side);
     const map = state.map;
@@ -5529,30 +5544,27 @@
     const occupied = {};
     useUnits.forEach(function (u) { occupied[u.r * cols + u.c] = u; });
 
-    if (side === 'defender') {
-      const zone = map.mode === 'attack' && map.deploy ? map.deploy.zone : null;
-      if (!zone) return empty;
-      const cells = [];
-      zone.forEach(function (idx) {
-        if (!occupied[idx]) cells.push(idx);
-      });
-      cells.sort(function (a, b) { return a - b; });
-      return { ring: 0, cells: cells };
+    const spawn = deploySpawnFor(side);
+    if (!spawn) {
+      // 兼容旧地图：防守方没有出生点时仍使用蓝色部署区。
+      if (side === 'defender') {
+        const zone = map.mode === 'attack' && map.deploy ? map.deploy.zone : null;
+        if (!zone) return empty;
+        const cells = [];
+        zone.forEach(function (idx) { if (!occupied[idx]) cells.push(idx); });
+        cells.sort(function (a, b) { return a - b; });
+        return { ring: 0, cells: cells };
+      }
+      return empty;
     }
-
-    const spawn = map.mode === 'attack' && map.deploy ? map.deploy.spawn : null;
-    if (!spawn) return empty;
-    const dist = deployDistances();
+    const dist = deployDistances(side);
     if (!dist) return empty;
-    let max = 0;
-    for (let i = 0; i < dist.length; i++) if (dist[i] > max) max = dist[i];
+    const max = Math.min(3, Math.max(map.cols, map.rows));
     for (let d = 0; d <= max; d++) {
       const blanks = [];
       for (let i = 0; i < dist.length; i++) {
-        if (dist[i] !== d) continue;
-        const u = occupied[i];
-        if (u && u.side === 'defender') continue; // 敌方占住的格子不可用，但不会卡住出兵
-        if (!u) blanks.push(i);
+        if (dist[i] !== d || occupied[i]) continue;
+        blanks.push(i);
       }
       if (blanks.length) {
         blanks.sort(function (a, b) { return a - b; });
@@ -5570,15 +5582,14 @@
     const useUnits = units || deployUnits();
     if (deployUnitAt(c, r, useUnits)) return '该格已有单位';
     const idx = r * map.cols + c;
-    if (side === 'defender') {
+    const spawn = deploySpawnFor(side);
+    if (side === 'defender' && !spawn) {
       const zone = map.mode === 'attack' && map.deploy ? map.deploy.zone : null;
       if (!zone || !zone.has(idx)) return '只能放在蓝色防守部署区';
       return '';
     }
-    if (side !== 'attacker') return '还没有选择攻守';
-    const spawn = map.mode === 'attack' && map.deploy ? map.deploy.spawn : null;
-    if (!spawn) return '地图没有设置进攻方出兵点';
-    const dist = deployDistances();
+    if (!spawn) return side === 'attacker' ? '地图没有设置进攻方出兵点' : '地图没有设置防守方出兵点';
+    const dist = deployDistances(side);
     if (!dist || dist[idx] < 0) return '必须从出兵点开始放置';
     const info = deployEligibleFor(side, useUnits);
     if (info.cells.indexOf(idx) === -1) {
@@ -5796,16 +5807,14 @@
   function battleReinforceSpawnCells(side) {
     const out = [];
     const map = state.map;
-    if (side !== 'attacker' || !map || !map.deploy || !map.deploy.spawn) return out;
-    const rawSpawn = map.deploy.spawn;
-    const sp = Array.isArray(rawSpawn) ? rawSpawn : [rawSpawn.c, rawSpawn.r];
-    // 从出兵点一圈一圈往外找；出兵点和内圈被 A 阶段单位占满时，自动用下一圈。
-    const maxRing = Math.max(map.cols, map.rows) + 1;
-    for (let d = 0; d <= maxRing; d++) {
+    const sp = deploySpawnFor(side);
+    if (!map || !sp) return out;
+    // 增援也只能落在本方出兵点半径 3 内；逐圈找空位。
+    for (let d = 0; d <= 3; d++) {
       const ring = [];
       for (let r = 0; r < map.rows; r++) {
         for (let c = 0; c < map.cols; c++) {
-          if (battleHexDistance(sp[0], sp[1], c, r) !== d) continue;
+          if (battleHexDistance(sp.c, sp.r, c, r) !== d) continue;
           if (battleUnitAt(c, r)) continue;
           ring.push({ c: c, r: r, spawn: true, ring: d });
         }
@@ -5841,6 +5850,17 @@
     const map = state.map;
     const cells = [];
     const seen = {};
+    const spawn = deploySpawnFor(side);
+    if (spawn) {
+      // 双方增援都只从本方出兵点半径 3 内进场。
+      battleReinforceSpawnCells(side).forEach(function (p) {
+        const idx = p.r * map.cols + p.c;
+        if (seen[idx]) return;
+        seen[idx] = true;
+        cells.push({ c: p.c, r: p.r, spawn: true });
+      });
+      return cells;
+    }
     const status = state.battle.zoneStatus || {};
     Object.keys(status).forEach(function (id) {
       const st = status[id];
@@ -5851,13 +5871,6 @@
         seen[idx] = true;
         cells.push({ c: c, r: r });
       });
-    });
-    // 进攻方没有踩住防守区时，仍可从出兵点附近进场；空降师也一样。
-    battleReinforceSpawnCells(side).forEach(function (p) {
-      const idx = p.r * map.cols + p.c;
-      if (seen[idx]) return;
-      seen[idx] = true;
-      cells.push({ c: p.c, r: p.r });
     });
     return cells;
   }
@@ -6160,6 +6173,79 @@
     if (r.placed[side].length) b.log.push(sideName(side) + ' 空军进入机场');
   }
 
+  function battleInitialReserveDeploy() {
+    const out = { attacker: [], defender: [] };
+    ['attacker', 'defender'].forEach(function (side) {
+      const deck = deployDeck(side) || [];
+      const placed = {};
+      deployUnits().forEach(function (u) {
+        if (u.side === side) placed[u.name] = (placed[u.name] || 0) + 1;
+      });
+      deck.forEach(function (name) {
+        if (placed[name] > 0) placed[name] -= 1;
+        else out[side].push(name);
+      });
+    });
+    return out;
+  }
+
+  function battleReserveSpawnCells(side, maxRing) {
+    const out = [];
+    const dist = deployDistances(side);
+    if (!dist || !state.map) return out;
+    const cols = state.map.cols;
+    const max = Math.min(Number(maxRing) || 3, 3);
+    for (let i = 0; i < dist.length; i++) {
+      if (dist[i] < 0 || dist[i] > max) continue;
+      const c = i % cols, r = Math.floor(i / cols);
+      if (battleUnitAt(c, r) || battleBuildingAt(c, r)) continue;
+      out.push({ c: c, r: r, ring: dist[i] });
+    }
+    out.sort(function (a, b) { return a.ring - b.ring || a.r - b.r || a.c - b.c; });
+    return out;
+  }
+
+  function battleDeployReserves(b) {
+    if (!b || !b.reserveDeploy) return;
+    ['attacker', 'defender'].forEach(function (side) {
+      const list = b.reserveDeploy[side];
+      if (!list || !list.length) return;
+      const faction = sideFaction(side);
+      let placed = 0;
+      const left = [];
+      list.forEach(function (name) {
+        if (battleIsAirUnit(name, side)) {
+          const slot = airPadCells(side, 8).filter(function (p) { return !battleUnitAt(p.c, p.r); })[0];
+          if (!slot) { left.push(name); return; }
+          b.units.push({
+            id: 'r-' + side + '-' + Date.now().toString(36) + '-' + (++b.historySeq),
+            side: side, name: name, c: slot.c, r: slot.r, faction: faction,
+            hp: prepUnitHp(name, faction), maxHp: prepUnitHp(name, faction),
+            mp: 0, maxMp: prepUnitMove(name, faction), alive: true, lockedBy: [],
+            airBase: true, reinforceNew: true, cooldownRound: b.round,
+          });
+          placed++;
+          return;
+        }
+        const cell = battleReserveSpawnCells(side, 3).filter(function (p) {
+          return !battleUnitAt(p.c, p.r);
+        })[0];
+        if (!cell) { left.push(name); return; }
+        b.units.push({
+          id: 'r-' + side + '-' + Date.now().toString(36) + '-' + (++b.historySeq),
+          side: side, name: name, c: cell.c, r: cell.r, faction: faction,
+          hp: prepUnitHp(name, faction), maxHp: prepUnitHp(name, faction),
+          mp: 0, maxMp: prepUnitMove(name, faction), alive: true, lockedBy: [],
+          reinforceNew: true, cooldownRound: b.round,
+        });
+        placed++;
+      });
+      b.reserveDeploy[side] = left;
+      if (placed) b.log.push(sideName(side) + ' 出兵点增援部署 ' + placed + ' 个单位');
+    });
+    battleUpdateZoneOwners(b);
+  }
+
   function initBattleState() {
     state.lastTurnBannerKey = '';
     state.seenDamageFx = {};
@@ -6215,6 +6301,7 @@
       historySeq: 0,
       zoneOwners: {},
       usedDivisions: battleInitialUsedDivisions(),
+      reserveDeploy: battleInitialReserveDeploy(),
     };
     battleInitTurnQueue(battle);
     battleResetMp(battle, battle.activeSide || 'attacker');
@@ -9991,6 +10078,7 @@
       }
       if (Number(b.round) !== roundStart) {
         b.units.forEach(function (u) { u.lockedBy = []; u.lockCosts = {}; });
+        battleDeployReserves(b);
       }
       b.selectedId = null;
       b.ghost = null;
@@ -10019,6 +10107,7 @@
     }
     if (Number(b.round) !== roundStart) {
       b.units.forEach(function (u) { u.lockedBy = []; u.lockCosts = {}; });
+      battleDeployReserves(b);
     }
     if (b.engineerProject && b.engineerProject.round < b.round - 1) {
       b.engineerProject = null;
@@ -11352,13 +11441,21 @@
     const side = myDeploySide();
     if (!canDeploySide(side)) return;
     const remain = deployRemainingList(side).reduce(function (n, u) { return n + u.remaining; }, 0);
-    if (remain > 0) { toast('还有 ' + remain + ' 个单位没有放置'); return; }
-    if (side === 'attacker' && !(state.map && state.map.deploy && state.map.deploy.spawn)) {
-      toast('地图没有进攻方出兵点'); return;
+    const info = deployEligibleFor(side);
+    if (remain > 0 && info.cells.length > 0) {
+      toast('还有 ' + remain + ' 个单位可以继续放置');
+      return;
     }
-    if (side === 'defender' && !(state.map && state.map.deploy && state.map.deploy.zone && state.map.deploy.zone.size)) {
-      toast('地图没有防守方部署区'); return;
+    if (!deploySpawnFor(side) &&
+        !(side === 'defender' && state.map && state.map.deploy && state.map.deploy.zone && state.map.deploy.zone.size)) {
+      toast(side === 'attacker' ? '地图没有进攻方出兵点' : '地图没有防守方出兵点');
+      return;
     }
+    state.deploy.reserve = state.deploy.reserve || {};
+    state.deploy.reserve[side] = [];
+    deployRemainingList(side).forEach(function (u) {
+      for (let i = 0; i < u.remaining; i++) state.deploy.reserve[side].push(u.name);
+    });
     state.deploy.ready[side] = true;
     deployPublish();
     renderPlayers();
@@ -11517,9 +11614,12 @@
       undo.title = canEdit ? '撤回最后放置的一个单位' : '当前不能修改部署';
     }
     if (done) {
-      done.disabled = !canEdit || remainCount > 0;
-      done.textContent = ready ? '已部署完成' : '部署完成';
-      done.title = ready ? '等待对方' : (remainCount > 0 ? '还有 ' + remainCount + ' 个单位没放置' : '确认部署，双方都完成后开始 A 阶段');
+      const deployInfo = deployEligibleFor(side);
+      done.disabled = !canEdit || (remainCount > 0 && deployInfo.cells.length > 0);
+      done.textContent = ready ? '已部署完成' : (remainCount > 0 ? '部署完成（余下暂存）' : '部署完成');
+      done.title = ready ? '等待对方' : (remainCount > 0
+        ? ('还有 ' + remainCount + ' 个单位没有位置，先部署能放下的，其余后续回合补上')
+        : '确认部署，双方都完成后开始 A 阶段');
     }
 
     if (hint) {
@@ -11535,13 +11635,12 @@
       } else if (remainCount === 0) {
         hint.textContent = '全部单位已放置 · 点「部署完成」';
         hint.className = 'online-deploy-map-hint is-ready';
-      } else if (side === 'defender') {
-        hint.textContent = '守方 · 蓝色部署区 · 剩余 ' + remainCount + ' 个单位';
-        hint.className = 'online-deploy-map-hint is-defender';
       } else {
         const info = deployEligibleFor(side);
-        hint.textContent = '攻方 · 第 ' + info.ring + ' 圈 · 本圈还需 ' + info.cells.length + ' 格 · 剩余 ' + remainCount + ' 个单位';
-        hint.className = 'online-deploy-map-hint is-attacker';
+        hint.textContent = (side === 'attacker' ? '攻方' : '守方') +
+          ' · 出兵点半径 3 · 第 ' + info.ring + ' 圈 · 本圈还需 ' + info.cells.length +
+          ' 格 · 剩余 ' + remainCount + ' 个单位';
+        hint.className = 'online-deploy-map-hint ' + (side === 'attacker' ? 'is-attacker' : 'is-defender');
       }
     }
     if (B3) {
