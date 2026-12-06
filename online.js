@@ -15496,8 +15496,14 @@
     state.joinTimer = 0;
   }
 
+  function removePrepOverlay() {
+    const unified = document.getElementById('prep-unified');
+    if (unified) unified.remove();
+  }
+
   function resetRoom() {
     if (state.tutorial) clearTutorialState();
+    removePrepOverlay();
     state.endScreenShown = false;
     state.deploySpawnPick = { attacker: 0, defender: 0 };
     clearJoinTimer();
@@ -16254,6 +16260,7 @@
 
   function close() {
     if (!state.open) return;
+    removePrepOverlay();
     if (state.tutorial) clearTutorialState();
     if (state.view === 'room' || state.net) leaveRoom();
     state.gen++;
