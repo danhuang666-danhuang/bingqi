@@ -5572,6 +5572,20 @@
       }
       return empty;
     }
+    const points = deploySpawnPoints(side);
+    if (points.length > 1) {
+      // 多出兵点：任意一个出兵点半径 3 内都能直接放，不需要先填满某个点。
+      const cells = [];
+      for (let i = 0; i < map.cols * map.rows; i++) {
+        if (occupied[i]) continue;
+        const c = i % map.cols, r = Math.floor(i / map.cols);
+        const near = points.some(function (p) {
+          return battleHexDistance(p.c, p.r, c, r) <= 3;
+        });
+        if (near) cells.push(i);
+      }
+      return { ring: 0, cells: cells };
+    }
     const dist = deployDistances(side);
     if (!dist) return empty;
     const max = Math.min(3, Math.max(map.cols, map.rows));
@@ -5604,8 +5618,16 @@
       return '';
     }
     if (!spawn) return side === 'attacker' ? '地图没有设置进攻方出兵点' : '地图没有设置防守方出兵点';
-    const dist = deployDistances(side);
-    if (!dist || dist[idx] < 0) return '必须从出兵点开始放置';
+    const points = deploySpawnPoints(side);
+    if (points.length > 1) {
+      const near = points.some(function (p) {
+        return battleHexDistance(p.c, p.r, c, r) <= 3;
+      });
+      if (!near) return '必须放在任意一个出兵点半径 3 以内';
+    } else {
+      const dist = deployDistances(side);
+      if (!dist || dist[idx] < 0) return '必须从出兵点开始放置';
+    }
     const info = deployEligibleFor(side, useUnits);
     if (info.cells.indexOf(idx) === -1) {
       if (info.cells.length) return '先布满足迹范围（第 ' + info.ring + ' 圈，还剩 ' + info.cells.length + ' 格）';
