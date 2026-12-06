@@ -8655,6 +8655,15 @@
       const want = Object.keys(pick.units || {}).reduce(function (n, k) { return n + Number(pick.units[k] || 0); }, 0);
       const cellsLeft = battleReinforceEligible(side).length;
       if ((r.placed[side] || []).length < want && cellsLeft > 0) return;
+      const placedByName = {};
+      (r.placed[side] || []).forEach(function (p) {
+        placedByName[p.name] = (placedByName[p.name] || 0) + 1;
+      });
+      b.reserveDeploy = b.reserveDeploy || { attacker: [], defender: [] };
+      Object.keys(pick.units || {}).forEach(function (name) {
+        const left = Math.max(0, (Number(pick.units[name]) || 0) - (placedByName[name] || 0));
+        for (let i = 0; i < left; i++) b.reserveDeploy[side].push(name);
+      });
       r.done[side] = true;
       if (r.done.attacker && r.done.defender) {
         b.units.forEach(function (u) {
