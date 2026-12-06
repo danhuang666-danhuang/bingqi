@@ -441,8 +441,9 @@
       deployGroup.add(f);
       flagObjects.push(f);
     };
-    addFlag(d.spawn, 'pennant', 0xe0573f);
-    addFlag(d.spawnD, 'pennant', 0x4a86e0);
+    // 双方出生点都可以有多个
+    (d.spawns || []).forEach(function (p) { addFlag(p, 'pennant', 0xe0573f); });
+    (d.spawnsD || []).forEach(function (p) { addFlag(p, 'pennant', 0x4a86e0); });
 
     // 飞机进场点：半透明底盘 + 指向地图内部的箭头
     [['airA', 0xe0573f], ['airD', 0x4a86e0]].forEach(function (pair) {
@@ -1778,8 +1779,12 @@
       };
       html += '<div class="deploy-summary"><div class="sub">' + (state.mode === 'attack' ? '部署标记' : '飞机进场点') + '</div>';
       if (state.mode === 'attack') {
-        html += row('进攻方出生点', !!d.spawn, d.spawn ? coordLabel(d.spawn.c, d.spawn.r) : '未设置');
-        html += row('防守方出生点', !!d.spawnD, d.spawnD ? coordLabel(d.spawnD.c, d.spawnD.r) : '未设置');
+        const spA = d.spawns || [];
+        const spD = d.spawnsD || [];
+        html += row('进攻方出生点', spA.length > 0, spA.length > 1 ? spA.length + ' 个' :
+          (spA[0] ? coordLabel(spA[0].c, spA[0].r) : '未设置'));
+        html += row('防守方出生点', spD.length > 0, spD.length > 1 ? spD.length + ' 个' :
+          (spD[0] ? coordLabel(spD[0].c, spD[0].r) : '未设置'));
         html += row('防守方部署区', d.zone.size > 0, d.zone.size ? d.zone.size + ' 格' : '未设置');
       }
       html += row('进攻方飞机进场', d.airA.length > 0, d.airA.length ? d.airA.length + ' 个' : '未设置');

@@ -52,14 +52,14 @@
   const ZONE_COLOR = '#4a86e0';
 
   function createDeploy() {
-    return { spawn: null, spawnD: null, hqA: null, hqD: null, zone: new Set(), airA: [], airD: [], buildings: [] };
+    return { spawns: [], spawnsD: [], hqA: null, hqD: null, zone: new Set(), airA: [], airD: [], buildings: [] };
   }
 
   function cloneDeploy(d) {
     if (!d) return createDeploy();
     return {
-      spawn: d.spawn ? { c: d.spawn.c, r: d.spawn.r } : null,
-      spawnD: d.spawnD ? { c: d.spawnD.c, r: d.spawnD.r } : null,
+      spawns: (d.spawns || []).map(function (p) { return { c: p.c, r: p.r }; }),
+      spawnsD: (d.spawnsD || []).map(function (p) { return { c: p.c, r: p.r }; }),
       hqA: d.hqA ? { c: d.hqA.c, r: d.hqA.r } : null,
       hqD: d.hqD ? { c: d.hqD.c, r: d.hqD.r } : null,
       zone: new Set(d.zone),
@@ -70,11 +70,36 @@
   }
 
   function isEmpty(d) {
-    return !!d && !d.spawn && !d.spawnD && !d.hqA && !d.hqD && d.zone.size === 0 &&
+    return !!d && !(d.spawns || []).length && !(d.spawnsD || []).length &&
+      !d.hqA && !d.hqD && d.zone.size === 0 &&
       (!d.airA || !d.airA.length) && (!d.airD || !d.airD.length);
   }
 
   function sameCell(p, c, r) { return !!p && p.c === c && p.r === r; }
+
+  /* 出生点可以有多个：spawns = 进攻方，spawnsD = 防守方 */
+  function spawnList(d, key) {
+    const field = key === 'd' ? 'spawnsD' : 'spawns';
+    if (!d[field]) d[field] = [];
+    return d[field];
+  }
+
+  function hasSpawn(d, key, c, r) {
+    const field = key === 'd' ? 'spawnsD' : 'spawns';
+    const list = d[field] || [];
+    for (let i = 0; i < list.length; i++) if (sameCell(list[i], c, r)) return true;
+    return false;
+  }
+
+  /* 点一下加一个，再点同一个就取消（右键也能删） */
+  function toggleSpawn(d, key, c, r) {
+    const list = spawnList(d, key);
+    for (let i = 0; i < list.length; i++) {
+      if (sameCell(list[i], c, r)) { list.splice(i, 1); return true; }
+    }
+    list.push({ c: c, r: r });
+    return true;
+  }
 
   function airList(d, toolId) {
     if (toolId === 'airA') return d.airA || (d.airA = []);
@@ -91,8 +116,8 @@
 
   function cellTool(d, c, r, cols) {
     if (!d) return null;
-    if (sameCell(d.spawn, c, r)) return 'spawn';
-    if (sameCell(d.spawnD, c, r)) return 'spawnD';
+    if (hasSpawn(d, 'a', c, r)) return 'spawn';
+    if (hasSpawn(d, 'd', c, r)) return 'spawnD';
     if (sameCell(d.hqA, c, r)) return 'hqA';
     if (sameCell(d.hqD, c, r)) return 'hqD';
     if (hasAir(d, 'airA', c, r)) return 'airA';
@@ -104,15 +129,9 @@
   /* 应用某个工具到格子；返回是否有变化 */
   function applyTool(d, toolId, c, r, cols) {
     const idx = r * cols + c;
-    if (toolId === 'spawn') {
-      if (sameCell(d.spawn, c, r)) return false;
-      d.spawn = { c: c, r: r };
-      return true;
-    }
-    if (toolId === 'spawnD') {
-      if (sameCell(d.spawnD, c, r)) return false;
-      d.spawnD = { c: c, r: r };
-      return true;
+    if (toolId === 'spawn' || toolId === 'spawnD') {
+      const key = toolId === 'spawn' ? 'a' : 'd';
+      return toggleSpawn(d, key, c, r);
     }
     if (toolId === 'hqA') {
       if (sameCell(d.hqA, c, r)) return false;
@@ -185,8 +204,13 @@
   /* 右键擦除：把该格上的任何部署标记去掉 */
   function removeAt(d, c, r, cols) {
     let changed = false;
-    if (sameCell(d.spawn, c, r)) { d.spawn = null; changed = true; }
-    if (sameCell(d.spawnD, c, r)) { d.spawnD = null; changed = true; }
+    ['a', 'd'].forEach(function (key) {
+      const field = key === 'd' ? 'spawnsD' : 'spawns';
+      const list = d[field] || [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (sameCell(list[i], c, r)) { list.splice(i, 1); changed = true; }
+      }
+    });
     if (sameCell(d.hqA, c, r)) { d.hqA = null; changed = true; }
     if (sameCell(d.hqD, c, r)) { d.hqD = null; changed = true; }
     if (d.zone.delete(r * cols + c)) changed = true;

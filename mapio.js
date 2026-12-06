@@ -90,8 +90,6 @@
   function serializeDeploy(d, cols) {
     if (!d) return null;
     const out = {
-      spawn: d.spawn ? [d.spawn.c, d.spawn.r] : null,
-      spawnD: d.spawnD ? [d.spawnD.c, d.spawnD.r] : null,
       spawns: (d.spawns && d.spawns.length ? d.spawns : (d.spawn ? [d.spawn] : []))
         .map(function (p) { return [p.c, p.r]; }),
       spawnsD: (d.spawnsD && d.spawnsD.length ? d.spawnsD : (d.spawnD ? [d.spawnD] : []))
