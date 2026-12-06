@@ -5943,7 +5943,8 @@
     const used = (state.battle && state.battle.usedDivisions && state.battle.usedDivisions[side]) || [];
     return data.divisions.filter(function (d) {
       if (used.indexOf(d.id) !== -1) return false;
-      if (phase === 'c' ? d.phase !== 'C' : d.phase !== 'AB') return false;
+      // 装甲师不论 B/C 都上场，内容固定走 C；普通师 B 及以后统一走 AB/B 数据。
+      if (d.type !== 'armored' && d.phase !== 'AB') return false;
       if (type === 'armor' && d.type !== 'armored') return false;
       if (type === 'infantry' && d.type === 'armored') return false;
       return true;
@@ -5978,7 +5979,7 @@
     const div = battleReinforceData(side, phase);
     const out = [];
     if (!data || !div) return out;
-    const keys = phase === 'c' ? ['C'] : ['A', 'B'];
+    const keys = div.type === 'armored' ? ['C'] : ['A', 'B'];
     keys.forEach(function (key) {
       (div.pool && div.pool[key] || []).forEach(function (u) {
         const old = out.filter(function (x) { return x.name === u.name; })[0];
@@ -6002,8 +6003,8 @@
 
   function battleReinforceFunds(div, side, phase) {
     if (!div) return 0;
-    phase = String(phase || '').toLowerCase();
-    if (phase === 'c') return Number(div.fundsC) || 0;
+    // 装甲师固定使用自己的 C 阶段经费；普通师 B 及以后统一按 B 阶段经费。
+    if (div.type === 'armored') return Number(div.fundsC) || 0;
     return Number(side === 'attacker' ? (div.attack && div.attack.B) : (div.defense && div.defense.B)) || 0;
   }
 
