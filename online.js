@@ -5984,9 +5984,18 @@
     const used = (state.battle && state.battle.usedDivisions && state.battle.usedDivisions[side]) || [];
     const prep = sidePrep(side);
     const corps = prepCorps(data, prep);
-    const corpsKey = corps && corps.units ? corps.units.map(function (u) {
-      return u.name + ':' + battleCorpsUsed(side, u.name);
-    }).join(',') : '';
+    const extraCorps = (state.battle && state.battle.extraCorps && state.battle.extraCorps[side]) || [];
+    const corpsList = [];
+    if (corps) corpsList.push(corps);
+    extraCorps.forEach(function (id) {
+      const c = data.corps.filter(function (x) { return x.id === id; })[0];
+      if (c && corpsList.indexOf(c) === -1) corpsList.push(c);
+    });
+    const corpsKey = corpsList.map(function (c) {
+      return c.id + ':' + (c.units || []).map(function (u) {
+        return u.name + ':' + battleCorpsUsed(side, u.name);
+      }).join(',');
+    }).join('|');
     const cacheKey = side + '|' + phase + '|' + div.id + '|' + used.join(',') + '|' + corpsKey;
     if (REINFORCE_ENTRY_CACHE[cacheKey]) return REINFORCE_ENTRY_CACHE[cacheKey];
     const keys = div.type === 'armored' ? ['C'] : ['B'];
@@ -5997,15 +6006,15 @@
         else out.push({ name: u.name, max: u.max, info: prepUnitInfo(data, u.name) });
       });
     });
-    if (corps && corps.units) {
-      corps.units.forEach(function (u) {
+    corpsList.forEach(function (c) {
+      (c.units || []).forEach(function (u) {
         const left = Math.max(0, Number(u.max) - battleCorpsUsed(side, u.name));
         if (left <= 0) return;
         const old = out.filter(function (x) { return x.name === u.name; })[0];
         if (old) old.max = Math.max(old.max, left);
         else out.push({ name: u.name, max: left, info: prepUnitInfo(data, u.name) });
       });
-    }
+    });
     REINFORCE_ENTRY_CACHE[cacheKey] = out;
     return out;
   }
@@ -6109,10 +6118,19 @@
     ['attacker', 'defender'].forEach(function (side) {
       const q = queue[side] || { infantry: 0, armor: 0 };
       let type = '';
-      if (q.infantry > 0 && battleReinforceCandidates(side, phase, 'infantry').length) type = 'infantry';
-      else if (q.armor > 0 && battleReinforceCandidates(side, phase, 'armor').length) type = 'armor';
-      else if (q.infantry > 0) type = 'infantry';
-      else if (q.armor > 0) type = 'armor';
+      const infCands = q.infantry > 0 ? battleReinforceCandidates(side, phase, 'infantry') : [];
+      const armCands = q.armor > 0 ? battleReinforceCandidates(side, phase, 'armor') : [];
+      if (q.infantry > 0 && infCands.length) type = 'infantry';
+      else if (q.armor > 0 && armCands.length) type = 'armor';
+      else if (q.infantry > 0) {
+        q.infantry -= 1;
+        b.reinforceSkipped = b.reinforceSkipped || [];
+        b.reinforceSkipped.push(side + '：没有可用的普通师，跳过该增援名额');
+      } else if (q.armor > 0) {
+        q.armor -= 1;
+        b.reinforceSkipped = b.reinforceSkipped || [];
+        b.reinforceSkipped.push(side + '：没有可用的装甲师，跳过该增援名额');
+      }
       if (type && q[type] > 0) q[type] -= 1;
       const div = type ? battleReinforceCandidates(side, phase, type)[0] : null;
       picks[side] = { divisionId: div ? div.id : '', units: {}, nukes: 0, divisionType: type };
@@ -6136,8 +6154,37 @@
     battleUpdateZoneOwners(b);
   }
 
+  function battleApplyNewCorps(b, phase) {
+    const rf = (state.map && state.map.reinforce) || {};
+    const cfg = rf[String(b.round)] || rf[String(phase).toLowerCase()] || rf[String(phase).toUpperCase()];
+    const raw = cfg && (cfg.corps || cfg.newCorps || cfg.corpsId);
+    if (!raw) return;
+    const phaseKey = String(phase).toLowerCase();
+    b.extraCorps = b.extraCorps || { attacker: [], defender: [] };
+    b.corpsPhase = b.corpsPhase || {};
+    ['attacker', 'defender'].forEach(function (side) {
+      if (b.corpsPhase[phaseKey + ':' + side]) return;
+      let id = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw[side] : raw;
+      if (Array.isArray(id)) id = id[0];
+      if (!id) return;
+      const data = prepFaction(side);
+      if (!data || !data.corps) return;
+      let corp = data.corps.filter(function (c) { return c.id === id || c.name === id; })[0];
+      if (!corp && String(id) === 'random') {
+        const cur = sidePrep(side) && sidePrep(side).corpsId;
+        const used = b.extraCorps[side].concat(cur ? [cur] : []);
+        corp = data.corps.filter(function (c) { return used.indexOf(c.id) === -1; })[0];
+      }
+      if (!corp) return;
+      if (b.extraCorps[side].indexOf(corp.id) === -1) b.extraCorps[side].push(corp.id);
+      b.corpsPhase[phaseKey + ':' + side] = true;
+      b.log.push(sideName(side) + ' 获得新的军增援：' + corp.name);
+    });
+  }
+
   function battleReinforceBegin(b, phase) {
     if (b.reinforce) return;
+    battleApplyNewCorps(b, phase);
     const counts = battleReinforceCountsFor(b, phase);
     if (!counts || (!counts.infantry && !counts.armor)) return;
     b.reinforceQueue = {
@@ -6145,6 +6192,10 @@
       defender: { infantry: counts.infantry, armor: counts.armor },
     };
     battleStartReinforceSlot(b, phase);
+    if (b.reinforceSkipped && b.reinforceSkipped.length) {
+      b.reinforceSkipped.forEach(function (msg) { b.log.push(msg); });
+      b.reinforceSkipped = [];
+    }
     if (!b.reinforce) return;
     if (b.reinforce.done.attacker && b.reinforce.done.defender) {
       b.reinforce = null;
