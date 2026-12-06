@@ -413,18 +413,15 @@
   }
 
   function normalizeReinforce(rf, phases) {
-    const ph = normalizePhases(phases);
     const out = {};
     if (!rf || typeof rf !== 'object') return out;
-    for (let i = 1; i < PHASE_IDS.length; i++) {
-      const id = PHASE_IDS[i];
-      if (ph[id] == null) continue;           // 阶段不存在就不保留配置
-      const src = rf[id];
-      if (!src || typeof src !== 'object') continue;
+    Object.keys(rf).forEach(function (key) {
+      const src = rf[key];
+      if (!src || typeof src !== 'object') return;
       const inf = toCount(src.infantry);
       const arm = toCount(src.armor);
-      if (inf || arm) out[id] = { infantry: inf, armor: arm };
-    }
+      if (inf || arm) out[key] = { infantry: inf, armor: arm };
+    });
     return out;
   }
 

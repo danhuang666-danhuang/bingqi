@@ -5885,14 +5885,17 @@
     return cells;
   }
 
-  function battleReinforceCandidates(side, phase) {
+  function battleReinforceCandidates(side, phase, type) {
     const data = prepFaction(side);
     if (!data) return [];
     phase = String(phase || '').toLowerCase();
     const used = (state.battle && state.battle.usedDivisions && state.battle.usedDivisions[side]) || [];
     return data.divisions.filter(function (d) {
       if (used.indexOf(d.id) !== -1) return false;
-      return phase === 'c' ? d.phase === 'C' : d.phase === 'AB';
+      if (phase === 'c' ? d.phase !== 'C' : d.phase !== 'AB') return false;
+      if (type === 'armor' && d.type !== 'armored') return false;
+      if (type === 'infantry' && d.type === 'armored') return false;
+      return true;
     });
   }
 
@@ -5906,7 +5909,8 @@
       const chosen = data.divisions.filter(function (d) { return d.id === id; })[0];
       if (chosen) return chosen;
     }
-    const candidates = battleReinforceCandidates(side, phase);
+    const type = picks && picks.divisionType;
+    const candidates = battleReinforceCandidates(side, phase, type);
     return candidates[0] || null;
   }
 
@@ -5923,7 +5927,7 @@
     const div = battleReinforceData(side, phase);
     const out = [];
     if (!data || !div) return out;
-    const keys = phase === 'b' ? ['A', 'B'] : ['C'];
+    const keys = phase === 'c' ? ['C'] : ['A', 'B'];
     keys.forEach(function (key) {
       (div.pool && div.pool[key] || []).forEach(function (u) {
         const old = out.filter(function (x) { return x.name === u.name; })[0];
@@ -6015,27 +6019,47 @@
     };
   }
 
-  function battleReinforceBegin(b, phase) {
-    if (phase === 'c' && b.reinforce) {
-      const last = b.nukeLastPhase || {};
-      const pa = Math.max(0, Number(last.attacker) || 0);
-      const pd = Math.max(0, Number(last.defender) || 0);
-      b.nukeCarry = {
-        attacker: pd * 100,
-        defender: pa * 100,
-      };
+  function battleReinforceCountsFor(b, phase) {
+    const rf = (state.map && state.map.reinforce) || {};
+    const byRound = rf[String(b.round)] || rf[b.round];
+    const byPhase = rf[String(phase).toLowerCase()] || rf[String(phase).toUpperCase()] || rf[String(phase)];
+    const cfg = byRound || byPhase;
+    if (!cfg) {
+      return (String(phase).toLowerCase() === 'b' || String(phase).toLowerCase() === 'c')
+        ? { infantry: 1, armor: 0, perRound: false } : null;
     }
-    const make = function (side) {
-      const div = battleReinforceData(side, phase);
-      return { divisionId: div ? div.id : '', units: {}, nukes: 0 };
+    return {
+      infantry: Math.max(0, Number(cfg.infantry) || 0),
+      armor: Math.max(0, Number(cfg.armor) || 0),
+      perRound: !!byRound,
     };
+  }
+
+  function battleStartReinforceSlot(b, phase) {
+    const queue = b.reinforceQueue || { attacker: { infantry: 0, armor: 0 }, defender: { infantry: 0, armor: 0 } };
+    const picks = {};
+    const ready = {};
+    const done = {};
+    ['attacker', 'defender'].forEach(function (side) {
+      const q = queue[side] || { infantry: 0, armor: 0 };
+      let type = '';
+      if (q.infantry > 0 && battleReinforceCandidates(side, phase, 'infantry').length) type = 'infantry';
+      else if (q.armor > 0 && battleReinforceCandidates(side, phase, 'armor').length) type = 'armor';
+      else if (q.infantry > 0) type = 'infantry';
+      else if (q.armor > 0) type = 'armor';
+      if (type && q[type] > 0) q[type] -= 1;
+      const div = type ? battleReinforceCandidates(side, phase, type)[0] : null;
+      picks[side] = { divisionId: div ? div.id : '', units: {}, nukes: 0, divisionType: type };
+      ready[side] = !type;
+      done[side] = !type;
+    });
     b.reinforce = {
-      phase: phase === 'c' ? 'C' : 'B',
+      phase: battlePhaseLabel(phase),
       round: b.round,
       stage: 'pick',
-      picks: { attacker: make('attacker'), defender: make('defender') },
-      ready: { attacker: false, defender: false },
-      done: { attacker: false, defender: false },
+      picks: picks,
+      ready: ready,
+      done: done,
       placed: { attacker: [], defender: [] },
       airborne: {
         attacker: { mode: 'zone', unitId: '' },
@@ -6044,6 +6068,22 @@
       seq: 0,
     };
     battleUpdateZoneOwners(b);
+  }
+
+  function battleReinforceBegin(b, phase) {
+    if (b.reinforce) return;
+    const counts = battleReinforceCountsFor(b, phase);
+    if (!counts || (!counts.infantry && !counts.armor)) return;
+    b.reinforceQueue = {
+      attacker: { infantry: counts.infantry, armor: counts.armor },
+      defender: { infantry: counts.infantry, armor: counts.armor },
+    };
+    battleStartReinforceSlot(b, phase);
+    if (!b.reinforce) return;
+    if (b.reinforce.done.attacker && b.reinforce.done.defender) {
+      b.reinforce = null;
+      return;
+    }
     b.log.push(battlePhaseLabel(phase) + ' 阶段增援开始：双方配卡后部署');
   }
 
@@ -6500,7 +6540,7 @@
   }
 
   function battlePhaseLabel(p) {
-    return p === 'c' ? 'C' : (p === 'b' ? 'B' : 'A');
+    return String(p || 'a').toUpperCase();
   }
 
   function battleDayOfRound(round) {
@@ -6509,7 +6549,9 @@
 
   function battleNextPhaseInfo(round) {
     const phases = (state.map && state.map.phases) || {};
-    const list = [['B', phases.b], ['C', phases.c]].filter(function (x) {
+    const list = ['b', 'c', 'd', 'e', 'f', 'g'].map(function (id) {
+      return [id.toUpperCase(), phases[id]];
+    }).filter(function (x) {
       return isFinite(x[1]) && Number(x[1]) > Number(round);
     }).sort(function (a, b) { return a[1] - b[1]; });
     if (!list.length) return { label: '', left: 0 };
@@ -8562,7 +8604,8 @@
       const pick = r.picks[side];
       if (!pick) return;
       if (action.divisionId) {
-        const div = battleReinforceCandidates(side, r.phase).filter(function (d) { return d.id === action.divisionId; })[0];
+        const div = battleReinforceCandidates(side, r.phase, pick.divisionType)
+          .filter(function (d) { return d.id === action.divisionId; })[0];
         if (!div) return;
         pick.divisionId = div.id;
         pick.units = {};
@@ -8737,7 +8780,15 @@
           if (!b.usedDivisions[s]) b.usedDivisions[s] = [];
           if (b.usedDivisions[s].indexOf(id) === -1) b.usedDivisions[s].push(id);
         });
-        b.reinforce = null;
+        const more = b.reinforceQueue && ['attacker', 'defender'].some(function (s) {
+          const q = b.reinforceQueue[s];
+          return q && (q.infantry > 0 || q.armor > 0);
+        });
+        if (more) {
+          battleStartReinforceSlot(b, String(r.phase).toLowerCase());
+        } else {
+          b.reinforce = null;
+        }
         battleUpdateZoneOwners(b);
         battleRefresh();
         battleCheckAutoEnd();
@@ -10069,7 +10120,7 @@
       b.round += 1;
       b.phase = battlePhaseOfRound(b.round);
       b.log.push('第 ' + b.round + ' 回合 · ' + battlePhaseLabel(b.phase) + ' 阶段');
-      if (b.phase !== prevPhase && (b.phase === 'b' || b.phase === 'c')) {
+      if (b.phase !== 'a' && (b.phase !== prevPhase || !!((state.map.reinforce || {})[String(b.round)]))) {
         battleReinforceBegin(b, b.phase);
       }
     }
@@ -10164,7 +10215,7 @@
       b.phase = battlePhaseOfRound(b.round);
       battleResetMp(b, 'attacker');
       b.log.push('第 ' + b.round + ' 回合 · ' + battlePhaseLabel(b.phase) + ' 阶段');
-      if (b.phase !== prevPhase && (b.phase === 'b' || b.phase === 'c')) {
+      if (b.phase !== 'a' && (b.phase !== prevPhase || !!((state.map.reinforce || {})[String(b.round)]))) {
         battleReinforceBegin(b, b.phase);
       }
     }
@@ -11308,8 +11359,8 @@
         ' · 主战 ' + stats.main + '/' + stats.mainLimit +
         ' · 辅助 ' + stats.support + '/' + stats.supportLimit +
         ' · 飞机 ' + stats.air + '/' + (stats.planeLimit === Infinity ? '∞' : stats.planeLimit) + '</div>';
-      if (phase === 'B' || phase === 'C') {
-        const divs = battleReinforceCandidates(side, phase);
+      if (phase !== 'A') {
+        const divs = battleReinforceCandidates(side, phase, pick.divisionType);
         html += '<div class="br-divs">';
         divs.forEach(function (d) {
           html += '<button type="button" class="br-div' + (pick.divisionId === d.id ? ' is-on' : '') +
