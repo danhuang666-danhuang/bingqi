@@ -6019,6 +6019,11 @@
     };
   }
 
+  function battleHasRoundReinforce(round) {
+    const rf = state.map && state.map.reinforce;
+    return !!(rf && (rf[String(round)] || rf[round]));
+  }
+
   function battleReinforceCountsFor(b, phase) {
     const rf = (state.map && state.map.reinforce) || {};
     const byRound = rf[String(b.round)] || rf[b.round];
@@ -10120,7 +10125,7 @@
       b.round += 1;
       b.phase = battlePhaseOfRound(b.round);
       b.log.push('第 ' + b.round + ' 回合 · ' + battlePhaseLabel(b.phase) + ' 阶段');
-      if (b.phase !== 'a' && (b.phase !== prevPhase || !!((state.map.reinforce || {})[String(b.round)]))) {
+      if (b.phase !== prevPhase || battleHasRoundReinforce(b.round)) {
         battleReinforceBegin(b, b.phase);
       }
     }
@@ -10215,7 +10220,7 @@
       b.phase = battlePhaseOfRound(b.round);
       battleResetMp(b, 'attacker');
       b.log.push('第 ' + b.round + ' 回合 · ' + battlePhaseLabel(b.phase) + ' 阶段');
-      if (b.phase !== 'a' && (b.phase !== prevPhase || !!((state.map.reinforce || {})[String(b.round)]))) {
+      if (b.phase !== prevPhase || battleHasRoundReinforce(b.round)) {
         battleReinforceBegin(b, b.phase);
       }
     }
@@ -11534,6 +11539,7 @@
     state.endScreenShown = false;
     state.phase = 'battle';
     state.battle = initBattleState();
+    if (battleHasRoundReinforce(1)) battleReinforceBegin(state.battle, 'a');
     if (state.net && state.role === 'host') {
       state.net.setHostState({
         phase: 'battle',
