@@ -19,6 +19,7 @@
  *     },
  *     "phases": { "a": 1, "b": 4, "c": 9, "d": null, ... "g": null },  // 阶段开始的大回合（A~G）；null = 没有该阶段
  *     "reinforce": { "b": { "infantry": 1, "armor": 0 }, "c": { "infantry": 0, "armor": 2 } },  // 每阶段可增援的师数量
+ *     "corps": { "a": { "round": 12, "type": "armor" }, "d": null },  // 每方最多投入一个军（第 12 回合到的装甲军）
  *     "facing": 0,                            // 默认朝向 0–5（东/东北/西北/西/西南/东南）
  *     "roundLimit": 10,                       // 回合上限：打到第 10 回合结束就收场；null / 缺省 = 不限
  *     "holes": [37, 38]                       // 不存在的格子下标（行优先）；没有挖空时不写这个字段
@@ -425,6 +426,38 @@
     return out;
   }
 
+  /* ---------- 「军」的投入 ----------
+   * corps: { a: { round: 12, type: 'armor' }, d: { round: 9, type: 'infantry' } }
+   * 每方最多一个军；round = 第几大回合开始时到场；type = 'infantry' | 'armor'
+   * 没填的一方为 null。 */
+  const CORPS_TYPES = ['infantry', 'armor'];
+
+  function normalizeOneCorps(v, cols) {
+    if (!v || typeof v !== 'object') return null;
+    const round = Math.floor(Number(v.round));
+    if (!isFinite(round) || round < 1) return null;
+    const type = CORPS_TYPES.indexOf(v.type) >= 0 ? v.type : 'infantry';
+    return { round: Math.min(round, 999), type: type };
+  }
+
+  function normalizeCorps(raw) {
+    const out = { a: null, d: null };
+    if (!raw || typeof raw !== 'object') return out;
+    out.a = normalizeOneCorps(raw.a);
+    out.d = normalizeOneCorps(raw.d);
+    return out;
+  }
+
+  function serializeCorps(raw) {
+    const c = normalizeCorps(raw);
+    if (!c.a && !c.d) return null;
+    const out = {};
+    if (c.a) out.a = { round: c.a.round, type: c.a.type };
+    if (c.d) out.d = { round: c.d.round, type: c.d.type };
+    return out;
+  }
+
+
   function serializePhases(p) {
     const ph = normalizePhases(p);
     const out = {};
@@ -454,6 +487,7 @@
       grid: cellGrid(map.cells, terrains),
       phases: serializePhases(map.phases),
       reinforce: serializeReinforce(map.reinforce, map.phases),
+      corps: serializeCorps(map.corps),
       facing: normalizeFacing(map.facing),
       roundLimit: normalizeRoundLimit(map.roundLimit),
     };
@@ -565,6 +599,8 @@
 
     /* 每阶段增援配置（可选） */
     const reinforce = normalizeReinforce(raw.reinforce, phases);
+    /* 「军」的投入（可选，每方最多一个） */
+    const corps = normalizeCorps(raw.corps);
 
     /* 回合上限：非法值当"不限"，给个提示 */
     const roundLimit = normalizeRoundLimit(raw.roundLimit);
@@ -577,7 +613,7 @@
 
     return {
       cols: cols, rows: rows, cells: cells, mode: mode, deploy: deploy,
-      phases: phases, reinforce: reinforce, facing: normalizeFacing(raw.facing),
+      phases: phases, reinforce: reinforce, corps: corps, facing: normalizeFacing(raw.facing),
       roundLimit: roundLimit,
       absent: absent,
       grid: grid, rules: ruleTable(terrains), warnings: warnings,
@@ -620,6 +656,8 @@
     PHASE_IDS: PHASE_IDS,
     normalizePhases: normalizePhases,
     normalizeReinforce: normalizeReinforce,
+    normalizeCorps: normalizeCorps,
+    CORPS_TYPES: CORPS_TYPES,
     normalizeRoundLimit: normalizeRoundLimit,
     isGameOver: isGameOver,
     roundsLeft: roundsLeft,

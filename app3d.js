@@ -37,6 +37,7 @@
     facing: 0,                            // 默认朝向 0–5（东/东北/西北/西/西南/东南）
     roundLimit: null,                     // 回合上限：打到这回合结束就收场；null = 不限
     reinforce: {},                        // 各阶段可增援的师数量：{ b: { infantry, armor } }
+    corps: { a: null, d: null },           // 每方最多一个军：{ a: { round, type }, d: ... }
     absent: null,                         // Uint8Array：1 = 这格不存在（非矩形地图）
     shapeMode: false,                     // 形状编辑：点格子 = 删掉 / 补回
     undo: [],
@@ -952,6 +953,7 @@
       facing: state.facing,
       roundLimit: state.roundLimit,
       reinforce: JSON.parse(JSON.stringify(state.reinforce || {})),
+      corps: JSON.parse(JSON.stringify(state.corps || { a: null, d: null })),
       absent: state.absent ? state.absent.slice() : null,
     };
   }
@@ -980,6 +982,7 @@
     if (snap.facing != null) state.facing = MAPIO.normalizeFacing(snap.facing);
     if (snap.roundLimit !== undefined) state.roundLimit = MAPIO.normalizeRoundLimit(snap.roundLimit);
     if (snap.reinforce) state.reinforce = MAPIO.normalizeReinforce(snap.reinforce, state.phases);
+    if (snap.corps) state.corps = MAPIO.normalizeCorps(snap.corps);
     if (snap.absent) state.absent = snap.absent.slice();
     showHover(0, 0, false);
     syncSizeInputs();
@@ -1638,6 +1641,8 @@
       '.phase-row .ph-round{width:52px !important}',
       '.phase-row .ph-num{width:34px !important;padding:0 2px !important}',
       '.phase-hint{margin:-2px 0 8px;font-size:10.5px;color:#66707d}',
+      '.phase-row .ph-side{width:14px;flex:0 0 14px;color:#8d97a5}',
+      '.phase-row .ph-type{width:74px !important;font-size:11.5px !important;padding:0 2px !important}',
       '.phase-legend span:nth-child(1){width:15px;flex:0 0 15px}',
       '.phase-legend span:nth-child(2){width:52px;flex:0 0 52px}',
       '.phase-legend span:nth-child(3){width:34px;flex:0 0 34px;text-align:center}',
@@ -1679,6 +1684,16 @@
       '<h2>阶段 <em>回合节奏 · 增援</em></h2>' +
       '<p class="phase-hint">每行：回合起 / 步兵师 / 装甲师</p>' +
       rows +
+      '<div class="phase-row phase-corps" data-corps="a"><span class="ph-name">军</span>' +
+      '<span class="ph-desc ph-side">攻</span>' +
+      '<input id="corps-a-round" type="number" min="1" max="999" step="1" placeholder="回合" class="ph-round">' +
+      '<select id="corps-a-type" class="ph-type">' +
+      '<option value="infantry">步兵军</option><option value="armor">装甲军</option></select></div>' +
+      '<div class="phase-row phase-corps" data-corps="d"><span class="ph-name">军</span>' +
+      '<span class="ph-desc ph-side">守</span>' +
+      '<input id="corps-d-round" type="number" min="1" max="999" step="1" placeholder="回合" class="ph-round">' +
+      '<select id="corps-d-type" class="ph-type">' +
+      '<option value="infantry">步兵军</option><option value="armor">装甲军</option></select></div>' +
       '<div class="phase-row phase-limit"><span class="ph-name">限</span>' +
       '<input id="phase-limit" type="number" min="1" max="999" step="1" placeholder="不限">' +
       '<span class="ph-desc">回合上限</span></div>' +
@@ -1696,6 +1711,12 @@
     });
     const lEl = document.getElementById('phase-limit');
     if (lEl) lEl.addEventListener('change', function () { applyRoundLimitFromInput(); });
+    ['a', 'd'].forEach(function (side) {
+      const rEl = document.getElementById('corps-' + side + '-round');
+      const tEl = document.getElementById('corps-' + side + '-type');
+      if (rEl) rEl.addEventListener('change', function () { applyCorpsFromInputs(); });
+      if (tEl) tEl.addEventListener('change', function () { applyCorpsFromInputs(); });
+    });
     renderPhaseUI();
   }
 
@@ -1727,6 +1748,16 @@
     const limitEl = document.getElementById('phase-limit');
     if (limitEl) limitEl.value = state.roundLimit == null ? '' : state.roundLimit;
 
+    // 军
+    ['a', 'd'].forEach(function (side) {
+      const c = (state.corps && state.corps[side]) || null;
+      const rEl = document.getElementById('corps-' + side + '-round');
+      const tEl = document.getElementById('corps-' + side + '-type');
+      if (rEl) rEl.value = c ? c.round : '';
+      // 军种下拉不跟随清空复位、也不禁用：可以先选军种再填回合
+      if (tEl) { if (c) tEl.value = c.type; else if (!tEl.value) tEl.value = 'infantry'; tEl.disabled = false; }
+    });
+
     // 摘要：把每个阶段的回合区间和增援写出来
     const used = ids.filter(function (id) { return id === 'a' || ph[id] != null; });
     const parts = [];
@@ -1746,6 +1777,16 @@
       parts.push(txt);
     });
     let text = parts.join(' · ') + '。';
+    const corpsBits = [];
+    if (state.corps && state.corps.a) {
+      corpsBits.push('攻方第 ' + state.corps.a.round + ' 回合投入' +
+        (state.corps.a.type === 'armor' ? '装甲军' : '步兵军'));
+    }
+    if (state.corps && state.corps.d) {
+      corpsBits.push('守方第 ' + state.corps.d.round + ' 回合投入' +
+        (state.corps.d.type === 'armor' ? '装甲军' : '步兵军'));
+    }
+    if (corpsBits.length) text += '<br>' + corpsBits.join('；') + '（每方最多一个军）。';
     if (state.roundLimit != null) {
       text += '<br>第 <b>' + state.roundLimit + '</b> 回合结束即收场（共 ' + state.roundLimit + ' 回合）。';
     } else if (used.length > 1) {
@@ -1793,6 +1834,24 @@
     if (JSON.stringify(next) !== JSON.stringify(state.reinforce)) {
       beginAction();
       state.reinforce = next;
+      commitAction();
+    }
+    renderPhaseUI();
+  }
+
+  function applyCorpsFromInputs() {
+    const raw = {};
+    ['a', 'd'].forEach(function (side) {
+      const rEl = document.getElementById('corps-' + side + '-round');
+      const tEl = document.getElementById('corps-' + side + '-type');
+      if (!rEl || !tEl) return;
+      if (rEl.value === '') { raw[side] = null; return; }
+      raw[side] = { round: Number(rEl.value), type: tEl.value };
+    });
+    const next = MAPIO.normalizeCorps(raw);
+    if (JSON.stringify(next) !== JSON.stringify(state.corps)) {
+      beginAction();
+      state.corps = next;
       commitAction();
     }
     renderPhaseUI();
@@ -2188,6 +2247,7 @@
       deploy: state.deploy,
       phases: state.phases,
       reinforce: state.reinforce,
+      corps: state.corps,
       facing: state.facing,
       roundLimit: state.roundLimit,
       absent: state.absent,
@@ -2210,6 +2270,7 @@
     state.facing = MAPIO.normalizeFacing(r.facing);
     state.roundLimit = MAPIO.normalizeRoundLimit(r.roundLimit);
     state.reinforce = MAPIO.normalizeReinforce(r.reinforce, state.phases);
+    state.corps = MAPIO.normalizeCorps(r.corps);
     state.absent = r.absent || new Uint8Array(state.cols * state.rows);
     state.undo.length = 0;
     state.redo.length = 0;
@@ -2330,6 +2391,7 @@
     state.deploy = MK.createDeploy();
     state.phases = { a: 1, b: null, c: null, d: null, e: null, f: null, g: null };
     state.reinforce = {};
+    state.corps = { a: null, d: null };
     state.facing = 0;
     state.roundLimit = null;
     state.undo.length = 0;
