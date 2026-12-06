@@ -5574,16 +5574,26 @@
     }
     const points = deploySpawnPoints(side);
     if (points.length > 1) {
-      // 多出兵点：任意一个出兵点半径 3 内都能直接放，不需要先填满某个点。
+      // 多个出兵点各自独立逐圈：每个点先布满自己的当前圈，再允许下一点/下一圈。
       const cells = [];
-      for (let i = 0; i < map.cols * map.rows; i++) {
-        if (occupied[i]) continue;
-        const c = i % map.cols, r = Math.floor(i / map.cols);
-        const near = points.some(function (p) {
-          return battleHexDistance(p.c, p.r, c, r) <= 3;
-        });
-        if (near) cells.push(i);
-      }
+      const seen = {};
+      points.forEach(function (p) {
+        for (let d = 0; d <= 3; d++) {
+          const ring = [];
+          for (let i = 0; i < map.cols * map.rows; i++) {
+            if (occupied[i]) continue;
+            const c = i % map.cols, r = Math.floor(i / map.cols);
+            if (battleHexDistance(p.c, p.r, c, r) !== d) continue;
+            ring.push(i);
+          }
+          if (ring.length) {
+            ring.forEach(function (idx) {
+              if (!seen[idx]) { seen[idx] = true; cells.push(idx); }
+            });
+            break;
+          }
+        }
+      });
       return { ring: 0, cells: cells };
     }
     const dist = deployDistances(side);
