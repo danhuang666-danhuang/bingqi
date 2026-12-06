@@ -36,6 +36,7 @@
     phases: { a: 1, b: null, c: null },   // A 阶段固定第 1 回合起；B/C 由地图设置
     facing: 0,                            // 默认朝向 0–5（东/东北/西北/西/西南/东南）
     roundLimit: null,                     // 回合上限：打到这回合结束就收场；null = 不限
+    reinforce: {},                        // 各阶段可增援的师数量：{ b: { infantry, armor } }
     absent: null,                         // Uint8Array：1 = 这格不存在（非矩形地图）
     shapeMode: false,                     // 形状编辑：点格子 = 删掉 / 补回
     undo: [],
@@ -947,9 +948,10 @@
       cells: state.cells.slice(),
       mode: state.mode,
       deploy: MK.cloneDeploy(state.deploy),
-      phases: { a: 1, b: state.phases.b, c: state.phases.c },
+      phases: MAPIO.normalizePhases(state.phases),
       facing: state.facing,
       roundLimit: state.roundLimit,
+      reinforce: JSON.parse(JSON.stringify(state.reinforce || {})),
       absent: state.absent ? state.absent.slice() : null,
     };
   }
@@ -977,6 +979,7 @@
     if (snap.phases) state.phases = MAPIO.normalizePhases(snap.phases);
     if (snap.facing != null) state.facing = MAPIO.normalizeFacing(snap.facing);
     if (snap.roundLimit !== undefined) state.roundLimit = MAPIO.normalizeRoundLimit(snap.roundLimit);
+    if (snap.reinforce) state.reinforce = MAPIO.normalizeReinforce(snap.reinforce, state.phases);
     if (snap.absent) state.absent = snap.absent.slice();
     showHover(0, 0, false);
     syncSizeInputs();
@@ -1632,6 +1635,13 @@
       '.phase-row input:focus{border-color:#e0a458}',
       '.phase-row input:disabled{opacity:.45;cursor:not-allowed}',
       '.phase-row .ph-desc{color:#8d97a5;font-size:11.5px}',
+      '.phase-row .ph-round{width:52px !important}',
+      '.phase-row .ph-num{width:34px !important;padding:0 2px !important}',
+      '.phase-hint{margin:-2px 0 8px;font-size:10.5px;color:#66707d}',
+      '.phase-legend span:nth-child(1){width:15px;flex:0 0 15px}',
+      '.phase-legend span:nth-child(2){width:52px;flex:0 0 52px}',
+      '.phase-legend span:nth-child(3){width:34px;flex:0 0 34px;text-align:center}',
+      '.phase-legend span:nth-child(4){width:34px;flex:0 0 34px;text-align:center}',
       '.phase-summary{margin-top:8px;font-size:11.5px;line-height:1.65;color:#a9b3c0}',
       '.phase-summary b{color:#e0a458;font-weight:600}',
     ].join('\n');
@@ -1645,83 +1655,147 @@
     const host = anchor ? anchor.parentNode : null;
     if (!host) return;
 
+    const ids = MAPIO.PHASE_IDS;
+    let rows = '';
+    ids.forEach(function (id, i) {
+      const letter = id.toUpperCase();
+      if (i === 0) {
+        rows += '<div class="phase-row"><span class="ph-name">A</span>' +
+          '<span class="ph-desc">第 1 回合起（固定）</span></div>';
+      } else {
+        rows += '<div class="phase-row phase-line" data-phase="' + id + '">' +
+          '<span class="ph-name">' + letter + '</span>' +
+          '<input id="phase-' + id + '" type="number" min="2" max="99" step="1" placeholder="回合" class="ph-round">' +
+          '<input id="phase-' + id + '-inf" type="number" min="0" max="9" step="1" placeholder="步" class="ph-num" title="该阶段可增援的步兵师数量">' +
+          '<input id="phase-' + id + '-arm" type="number" min="0" max="9" step="1" placeholder="装" class="ph-num" title="该阶段可增援的装甲师数量">' +
+          '</div>';
+      }
+    });
+
     const box = document.createElement('div');
     box.id = 'phase-box';
     box.className = 'phase-box';
     box.innerHTML =
-      '<h2>阶段 <em>回合节奏</em></h2>' +
-      '<div class="phase-row"><span class="ph-name">A</span>' +
-      '<span class="ph-desc">第 1 回合起（固定）</span></div>' +
-      '<div class="phase-row"><span class="ph-name">B</span>' +
-      '<input id="phase-b" type="number" min="2" max="99" step="1" placeholder="—"><span class="ph-desc">回合起</span></div>' +
-      '<div class="phase-row"><span class="ph-name">C</span>' +
-      '<input id="phase-c" type="number" min="2" max="99" step="1" placeholder="—"><span class="ph-desc">回合起</span></div>' +
+      '<h2>阶段 <em>回合节奏 · 增援</em></h2>' +
+      '<p class="phase-hint">每行：回合起 / 步兵师 / 装甲师</p>' +
+      rows +
       '<div class="phase-row phase-limit"><span class="ph-name">限</span>' +
       '<input id="phase-limit" type="number" min="1" max="999" step="1" placeholder="不限">' +
       '<span class="ph-desc">回合上限</span></div>' +
       '<div class="phase-summary" id="phase-summary"></div>';
     host.appendChild(box);
 
-    const bEl = document.getElementById('phase-b');
-    const cEl = document.getElementById('phase-c');
-    const onEdit = function () { applyPhasesFromInputs(); };
-    if (bEl) bEl.addEventListener('change', onEdit);
-    if (cEl) cEl.addEventListener('change', onEdit);
+    ids.forEach(function (id, i) {
+      if (i === 0) return;
+      const rEl = document.getElementById('phase-' + id);
+      const iEl = document.getElementById('phase-' + id + '-inf');
+      const aEl = document.getElementById('phase-' + id + '-arm');
+      if (rEl) rEl.addEventListener('change', function () { applyPhasesFromInputs(); });
+      if (iEl) iEl.addEventListener('change', function () { applyReinforceFromInputs(); });
+      if (aEl) aEl.addEventListener('change', function () { applyReinforceFromInputs(); });
+    });
     const lEl = document.getElementById('phase-limit');
     if (lEl) lEl.addEventListener('change', function () { applyRoundLimitFromInput(); });
     renderPhaseUI();
   }
 
   function renderPhaseUI() {
-    const bEl = document.getElementById('phase-b');
-    const cEl = document.getElementById('phase-c');
     const sum = document.getElementById('phase-summary');
-    if (!bEl || !cEl || !sum) return;
+    if (!sum) return;
+    const ids = MAPIO.PHASE_IDS;
+    const ph = state.phases;
+    const rf = state.reinforce || {};
 
-    const b = state.phases.b, c = state.phases.c;
-    bEl.value = b == null ? '' : b;
-    cEl.value = c == null ? '' : c;
-    cEl.disabled = (b == null);
+    let prevSet = true;
+    ids.forEach(function (id, i) {
+      if (i === 0) return;
+      const rEl = document.getElementById('phase-' + id);
+      const iEl = document.getElementById('phase-' + id + '-inf');
+      const aEl = document.getElementById('phase-' + id + '-arm');
+      if (!rEl) return;
+      const v = ph[id];
+      rEl.value = v == null ? '' : v;
+      rEl.disabled = !prevSet;               // 前一阶段没填，这一阶段不能填
+      const cfg = rf[id];
+      const inf = cfg ? cfg.infantry : 0;
+      const arm = cfg ? cfg.armor : 0;
+      if (iEl) { iEl.value = inf ? inf : ''; iEl.disabled = v == null; }
+      if (aEl) { aEl.value = arm ? arm : ''; aEl.disabled = v == null; }
+      prevSet = (v != null);
+    });
+
     const limitEl = document.getElementById('phase-limit');
     if (limitEl) limitEl.value = state.roundLimit == null ? '' : state.roundLimit;
 
-    let text;
-    if (b == null) {
-      text = '整局只有 <b>A</b> 阶段（第 1 回合起）。填 B 的开场回合即可开启第二阶段。';
-    } else if (c == null) {
-      text = '<b>A</b> 第 1–' + (b - 1) + ' 回合 · <b>B</b> 第 ' + b + ' 回合起。';
-    } else {
-      text = '<b>A</b> 第 1–' + (b - 1) + ' 回合 · <b>B</b> 第 ' + b + '–' + (c - 1) +
-        ' 回合 · <b>C</b> 第 ' + c + ' 回合起。';
-    }
+    // 摘要：把每个阶段的回合区间和增援写出来
+    const used = ids.filter(function (id) { return id === 'a' || ph[id] != null; });
+    const parts = [];
+    used.forEach(function (id, i) {
+      const from = id === 'a' ? 1 : ph[id];
+      const next = used[i + 1];
+      const to = next ? (next === 'a' ? null : ph[next]) - 1
+        : (state.roundLimit != null ? state.roundLimit : null);
+      const cfg = rf[id];
+      let txt = '<b>' + id.toUpperCase() + '</b> 第 ' + from +
+        (to != null ? '–' + to : ' 回合起');
+      if (cfg && (cfg.infantry || cfg.armor)) {
+        txt += '（增援 ' + (cfg.infantry ? '步 ' + cfg.infantry : '') +
+          (cfg.infantry && cfg.armor ? '、' : '') +
+          (cfg.armor ? '装 ' + cfg.armor : '') + '）';
+      }
+      parts.push(txt);
+    });
+    let text = parts.join(' · ') + '。';
     if (state.roundLimit != null) {
       text += '<br>第 <b>' + state.roundLimit + '</b> 回合结束即收场（共 ' + state.roundLimit + ' 回合）。';
+    } else if (used.length > 1) {
+      text += '<br>没有设回合上限，最后一个阶段会一直持续。';
     }
     sum.innerHTML = text;
   }
 
   function applyPhasesFromInputs() {
-    const bEl = document.getElementById('phase-b');
-    const cEl = document.getElementById('phase-c');
-    if (!bEl || !cEl) return;
-
-    const rawB = bEl.value === '' ? null : Number(bEl.value);
-    const rawC = cEl.value === '' ? null : Number(cEl.value);
-    // 没有 B 就不存在 C：清空 B 时 C 一并清掉
-    const next = (rawB == null)
-      ? { a: 1, b: null, c: null }
-      : MAPIO.normalizePhases({ b: rawB, c: rawC });
-
-    const changed = next.b !== state.phases.b || next.c !== state.phases.c;
+    const raw = {};
+    MAPIO.PHASE_IDS.forEach(function (id, i) {
+      if (i === 0) return;
+      const el = document.getElementById('phase-' + id);
+      if (el && el.value !== '') raw[id] = Number(el.value);
+    });
+    const next = MAPIO.normalizePhases(raw);
+    const changed = JSON.stringify(next) !== JSON.stringify(state.phases);
     if (changed) {
       beginAction();
       state.phases = next;
+      // 阶段被删掉时，它的增援配置也一起清掉
+      state.reinforce = MAPIO.normalizeReinforce(state.reinforce, next);
       commitAction();
     }
     renderPhaseUI();
 
-    if (rawB != null && next.b == null) flash('B 阶段起始回合要在 2–99 之间');
-    else if (rawB != null && rawC != null && next.c == null) flash('C 阶段要晚于 B（且 ≤ 99）');
+    // 提示：哪个阶段没接受
+    const firstBad = MAPIO.PHASE_IDS.filter(function (id, i) {
+      return i > 0 && raw[id] != null && raw[id] !== next[id];
+    })[0];
+    if (firstBad) flash(firstBad.toUpperCase() + ' 阶段要晚于前一阶段（2–99）');
+  }
+
+  function applyReinforceFromInputs() {
+    const raw = {};
+    MAPIO.PHASE_IDS.forEach(function (id, i) {
+      if (i === 0) return;
+      const iEl = document.getElementById('phase-' + id + '-inf');
+      const aEl = document.getElementById('phase-' + id + '-arm');
+      if (!iEl || !aEl) return;
+      raw[id] = { infantry: iEl.value === '' ? 0 : Number(iEl.value),
+        armor: aEl.value === '' ? 0 : Number(aEl.value) };
+    });
+    const next = MAPIO.normalizeReinforce(raw, state.phases);
+    if (JSON.stringify(next) !== JSON.stringify(state.reinforce)) {
+      beginAction();
+      state.reinforce = next;
+      commitAction();
+    }
+    renderPhaseUI();
   }
 
   function applyRoundLimitFromInput() {
@@ -1736,9 +1810,6 @@
     }
     renderPhaseUI();
     if (raw != null && next == null) flash('回合上限要 ≥ 1');
-    else if (next != null && state.phases.c != null && next < state.phases.c) {
-      flash('上限比 C 阶段还早，C 阶段将不会出现');
-    }
   }
 
   /* 这一回合结束后游戏是否结束 —— 供对战逻辑用 */
@@ -2116,6 +2187,7 @@
       mode: state.mode,
       deploy: state.deploy,
       phases: state.phases,
+      reinforce: state.reinforce,
       facing: state.facing,
       roundLimit: state.roundLimit,
       absent: state.absent,
@@ -2137,6 +2209,7 @@
     state.phases = MAPIO.normalizePhases(r.phases);
     state.facing = MAPIO.normalizeFacing(r.facing);
     state.roundLimit = MAPIO.normalizeRoundLimit(r.roundLimit);
+    state.reinforce = MAPIO.normalizeReinforce(r.reinforce, state.phases);
     state.absent = r.absent || new Uint8Array(state.cols * state.rows);
     state.undo.length = 0;
     state.redo.length = 0;
@@ -2255,7 +2328,8 @@
     state.cells = makeCells(cols, rows, PLAIN);
     state.absent = new Uint8Array(cols * rows);
     state.deploy = MK.createDeploy();
-    state.phases = { a: 1, b: null, c: null };
+    state.phases = { a: 1, b: null, c: null, d: null, e: null, f: null, g: null };
+    state.reinforce = {};
     state.facing = 0;
     state.roundLimit = null;
     state.undo.length = 0;

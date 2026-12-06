@@ -17,7 +17,8 @@
  *       "airA": [[c,r], ...], "airD": [[c,r], ...],     // 双方飞机进场点（只能在地图边缘）
  *       "buildings": [[c,r,"hqA"], ...]                 // 建筑（可破坏），一格一个；hqA/hqD 同时写进老字段
  *     },
- *     "phases": { "a": 1, "b": 4, "c": 9 },  // 阶段开始的大回合；b/c 为 null 表示没有该阶段
+ *     "phases": { "a": 1, "b": 4, "c": 9, "d": null, ... "g": null },  // 阶段开始的大回合（A~G）；null = 没有该阶段
+ *     "reinforce": { "b": { "infantry": 1, "armor": 0 }, "c": { "infantry": 0, "armor": 2 } },  // 每阶段可增援的师数量
  *     "facing": 0,                            // 默认朝向 0–5（东/东北/西北/西/西南/东南）
  *     "roundLimit": 10,                       // 回合上限：打到第 10 回合结束就收场；null / 缺省 = 不限
  *     "holes": [37, 38]                       // 不存在的格子下标（行优先）；没有挖空时不写这个字段
@@ -370,37 +371,73 @@
   }
 
   /* 规整成合法配置：A 恒为 1；B ≥ 2；C ≥ B+1；C 存在时 B 必须存在 */
+  /* 阶段 A~G：A 固定第 1 回合起；B 之后每个都要比前一个晚，且必须按顺序填（中间不能空） */
+  const PHASE_IDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+
   function normalizePhases(p) {
-    const out = { a: 1, b: null, c: null };
+    const out = { a: 1, b: null, c: null, d: null, e: null, f: null, g: null };
     if (!p || typeof p !== 'object') return out;
-    const b = toRound(p.b, 2);
-    if (b != null) {
-      out.b = b;
-      const c = toRound(p.c, b + 1);
-      if (c != null) out.c = c;
-    } else if (p.c != null) {
-      // 只给了 C 没给 B：B 退到 2；但 C 自己也必须是合法值，否则整组丢掉
-      const c = toRound(p.c, 3);
-      if (c != null) {
-        out.b = 2;
-        out.c = c;
-      }
+    let prev = 1;
+    for (let i = 1; i < PHASE_IDS.length; i++) {
+      const id = PHASE_IDS[i];
+      const v = toRound(p[id], prev + 1);
+      if (v == null) break;              // 中间断了，后面的阶段都不成立
+      out[id] = v;
+      prev = v;
     }
     return out;
   }
 
-  /* 第 round 大回合属于哪个阶段；返回 'a' | 'b' | 'c' */
+  /* 第 round 大回合属于哪个阶段；返回 'a' ~ 'g' */
   function phaseOfRound(p, round) {
     const ph = normalizePhases(p);
     const n = Math.max(1, Math.floor(Number(round) || 1));
-    if (ph.c != null && n >= ph.c) return 'c';
-    if (ph.b != null && n >= ph.b) return 'b';
-    return 'a';
+    let cur = 'a';
+    for (let i = 1; i < PHASE_IDS.length; i++) {
+      const id = PHASE_IDS[i];
+      if (ph[id] != null && n >= ph[id]) cur = id;
+    }
+    return cur;
+  }
+
+  /* ---------- 每阶段的增援配置 ----------
+   * reinforce: { b: { infantry: 1, armor: 0 }, c: { infantry: 0, armor: 2 } }
+   * 只对「存在的阶段」有意义；数量 0–9，超了截断。
+   * 含义：进入这个阶段时可以额外带来的师数量（步兵师 / 装甲师）。 */
+  const MAX_REINFORCE = 9;
+
+  function toCount(v) {
+    const n = Math.floor(Number(v));
+    if (!isFinite(n) || n < 0) return 0;
+    return Math.min(n, MAX_REINFORCE);
+  }
+
+  function normalizeReinforce(rf, phases) {
+    const ph = normalizePhases(phases);
+    const out = {};
+    if (!rf || typeof rf !== 'object') return out;
+    for (let i = 1; i < PHASE_IDS.length; i++) {
+      const id = PHASE_IDS[i];
+      if (ph[id] == null) continue;           // 阶段不存在就不保留配置
+      const src = rf[id];
+      if (!src || typeof src !== 'object') continue;
+      const inf = toCount(src.infantry);
+      const arm = toCount(src.armor);
+      if (inf || arm) out[id] = { infantry: inf, armor: arm };
+    }
+    return out;
   }
 
   function serializePhases(p) {
     const ph = normalizePhases(p);
-    return { a: 1, b: ph.b, c: ph.c };
+    const out = {};
+    PHASE_IDS.forEach(function (id) { out[id] = ph[id]; });
+    return out;
+  }
+
+  function serializeReinforce(rf, phases) {
+    const r = normalizeReinforce(rf, phases);
+    return Object.keys(r).length ? r : null;
   }
 
   /* ---------- 写出 ---------- */
@@ -419,6 +456,7 @@
       rules: ruleTable(terrains),
       grid: cellGrid(map.cells, terrains),
       phases: serializePhases(map.phases),
+      reinforce: serializeReinforce(map.reinforce, map.phases),
       facing: normalizeFacing(map.facing),
       roundLimit: normalizeRoundLimit(map.roundLimit),
     };
@@ -528,6 +566,9 @@
       warnings.push('文件里的格子属性与地形对不上，已按地形重新计算');
     }
 
+    /* 每阶段增援配置（可选） */
+    const reinforce = normalizeReinforce(raw.reinforce, phases);
+
     /* 回合上限：非法值当"不限"，给个提示 */
     const roundLimit = normalizeRoundLimit(raw.roundLimit);
     if (raw.roundLimit != null && raw.roundLimit !== '' && roundLimit == null) {
@@ -539,7 +580,7 @@
 
     return {
       cols: cols, rows: rows, cells: cells, mode: mode, deploy: deploy,
-      phases: phases, facing: normalizeFacing(raw.facing),
+      phases: phases, reinforce: reinforce, facing: normalizeFacing(raw.facing),
       roundLimit: roundLimit,
       absent: absent,
       grid: grid, rules: ruleTable(terrains), warnings: warnings,
@@ -579,7 +620,9 @@
     serialize: serialize,
     parse: parse,
     DEFAULT_PHASES: DEFAULT_PHASES,
+    PHASE_IDS: PHASE_IDS,
     normalizePhases: normalizePhases,
+    normalizeReinforce: normalizeReinforce,
     normalizeRoundLimit: normalizeRoundLimit,
     isGameOver: isGameOver,
     roundsLeft: roundsLeft,
