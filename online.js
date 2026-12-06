@@ -5573,6 +5573,16 @@
       return empty;
     }
     const points = deploySpawnPoints(side);
+    const zone = side === 'defender' && map.mode === 'attack' && map.deploy ? map.deploy.zone : null;
+    const appendZone = function (cells, seen) {
+      if (!zone) return;
+      zone.forEach(function (idx) {
+        if (occupied[idx]) return;
+        if (seen && seen[idx]) return;
+        if (seen) seen[idx] = true;
+        cells.push(idx);
+      });
+    };
     if (points.length > 1) {
       // 多个出兵点各自独立逐圈：每个点先布满自己的当前圈，再允许下一点/下一圈。
       const cells = [];
@@ -5594,6 +5604,8 @@
           }
         }
       });
+      // 防守方蓝色部署区仍然始终可用。
+      appendZone(cells, seen);
       return { ring: 0, cells: cells };
     }
     const dist = deployDistances(side);
@@ -5607,8 +5619,16 @@
       }
       if (blanks.length) {
         blanks.sort(function (a, b) { return a - b; });
+        const seen = {};
+        blanks.forEach(function (idx) { seen[idx] = true; });
+        appendZone(blanks, seen);
         return { ring: d, cells: blanks };
       }
+    }
+    if (zone) {
+      const cells = [];
+      appendZone(cells, null);
+      return { ring: 0, cells: cells };
     }
     return { ring: max + 1, cells: [] };
   }
@@ -5622,11 +5642,10 @@
     if (deployUnitAt(c, r, useUnits)) return '该格已有单位';
     const idx = r * map.cols + c;
     const spawn = deploySpawnFor(side);
-    if (side === 'defender' && !spawn) {
-      const zone = map.mode === 'attack' && map.deploy ? map.deploy.zone : null;
-      if (!zone || !zone.has(idx)) return '只能放在蓝色防守部署区';
-      return '';
-    }
+    const zone = side === 'defender' && map.mode === 'attack' && map.deploy ? map.deploy.zone : null;
+    // 防守方蓝色部署区始终可用，即使同时有出生点。
+    if (zone && zone.has(idx)) return '';
+    if (side === 'defender' && !spawn) return '只能放在蓝色防守部署区';
     if (!spawn) return side === 'attacker' ? '地图没有设置进攻方出兵点' : '地图没有设置防守方出兵点';
     const points = deploySpawnPoints(side);
     if (points.length > 1) {
