@@ -5998,7 +5998,7 @@
     }).join('|');
     const cacheKey = side + '|' + phase + '|' + div.id + '|' + used.join(',') + '|' + corpsKey;
     if (REINFORCE_ENTRY_CACHE[cacheKey]) return REINFORCE_ENTRY_CACHE[cacheKey];
-    const keys = div.type === 'armored' ? ['C'] : ['A', 'B'];
+    const keys = div.type === 'armored' ? ['C'] : ['B'];
     keys.forEach(function (key) {
       (div.pool && div.pool[key] || []).forEach(function (u) {
         const old = out.filter(function (x) { return x.name === u.name; })[0];
