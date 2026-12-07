@@ -10918,8 +10918,8 @@
     const view = el('online-battle-view');
     if (view && B3 && B3.lastPointer) {
       const vp = view.getBoundingClientRect();
-      box.style.left = Math.max(10, Math.min(vp.width - 216, B3.lastPointer.x - vp.left + 10)) + 'px';
-      box.style.top = Math.max(10, Math.min(vp.height - 190, B3.lastPointer.y - vp.top + 10)) + 'px';
+      box.style.left = Math.max(10, Math.min(vp.width - (box.offsetWidth || 412) - 10, B3.lastPointer.x - vp.left + 10)) + 'px';
+      box.style.top = Math.max(10, Math.min(vp.height - (box.offsetHeight || 360) - 10, B3.lastPointer.y - vp.top + 10)) + 'px';
     }
   }
 
@@ -11272,8 +11272,8 @@
       if (view) {
         const vp = view.getBoundingClientRect();
         const p = B3 && B3.lastPointer ? B3.lastPointer : { x: vp.left + vp.width / 2, y: vp.top + vp.height / 2 };
-        box.style.left = Math.max(10, Math.min(vp.width - 216, p.x - vp.left + 10)) + 'px';
-        box.style.top = Math.max(10, Math.min(vp.height - 190, p.y - vp.top + 10)) + 'px';
+        box.style.left = Math.max(10, Math.min(vp.width - (box.offsetWidth || 412) - 10, p.x - vp.left + 10)) + 'px';
+        box.style.top = Math.max(10, Math.min(vp.height - (box.offsetHeight || 360) - 10, p.y - vp.top + 10)) + 'px';
       }
       return;
     }
@@ -11331,8 +11331,8 @@
       const vp = view.getBoundingClientRect();
       const p = B3 && B3.lastPointer ? B3.lastPointer : { x: vp.left + vp.width / 2, y: vp.top + vp.height / 2 };
       const x = p.x - vp.left, y = p.y - vp.top;
-      box.style.left = Math.max(10, Math.min(vp.width - 216, x + 10)) + 'px';
-      box.style.top = Math.max(10, Math.min(vp.height - 190, y + 10)) + 'px';
+      box.style.left = Math.max(10, Math.min(vp.width - (box.offsetWidth || 412) - 10, x + 10)) + 'px';
+      box.style.top = Math.max(10, Math.min(vp.height - (box.offsetHeight || 360) - 10, y + 10)) + 'px';
     }
   }
 
