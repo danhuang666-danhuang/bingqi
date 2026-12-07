@@ -9668,6 +9668,22 @@
           target: target.name, targetId: target.id, damage: Number(actualLoss) || 0,
           cell: { c: target.c, r: target.r }, side: unit.side,
         });
+        const rocketExtras = [];
+        if (spec.rocket) {
+          battleRocketArea(target).forEach(function (t) {
+            if (!t || t.id === target.id || !t.alive) return;
+            const calc = battleAttackRawOne(unit, t, battleDistanceKey(unit, t));
+            const dmg = battleRollDamage(calc.raw);
+            const hp0 = Number(t.hp) || 0;
+            battleDamageUnit(t, dmg);
+            const loss = Math.max(0, hp0 - (Number(t.hp) || 0));
+            battleHistoryAdd({
+              attackers: [unit.name], target: t.name, targetId: t.id,
+              damage: Number(loss) || 0, cell: { c: t.c, r: t.r }, side: unit.side,
+            });
+            rocketExtras.push({ unit: t, amount: loss });
+          });
+        }
         unit.mp -= cost;
         unit.artyShots = Number(unit.artyShots || 0) + 1;
         if (spec.rocket) {
@@ -9700,7 +9716,11 @@
             b.log.push(target.name + ' 没有可见的反击目标');
           }
         }
-        b.log.push(unit.name + ' 集火曲射 ' + target.name + '：' + battleFmt(actualLoss) + '（' + cost + ' 行动力）');
+        b.log.push(unit.name + ' 集火曲射 ' + target.name + '：' + battleFmt(actualLoss) +
+          (rocketExtras.length ? '；范围命中 ' + rocketExtras.map(function (f) {
+            return f.unit.name + ' -' + battleFmt(f.amount);
+          }).join('、') : '') +
+          '（' + cost + ' 行动力）');
         // 炮兵集火也把每个参战单位的特效补上：火炮打抛物线，直射队友打各自的弹道。
         const focusArtyUnits = parts.filter(function (p) {
           return p && p.alive && battleArtilleryIsIndirect(p, target);
@@ -9720,6 +9740,9 @@
           fxDelay = Math.max(fxDelay, Number(d) || 0);
         } catch (e) { /* ignore */ }
         battleScheduleDamageVisual(target, actualLoss, fxDelay, '#ff6b57');
+        rocketExtras.forEach(function (f) {
+          battleScheduleDamageVisual(f.unit, f.amount, fxDelay, '#ff6b57');
+        });
         return;
       }
       if (targetLocked && action.type === 'attack' &&
