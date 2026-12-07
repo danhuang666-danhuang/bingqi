@@ -6469,13 +6469,26 @@
         });
       });
     });
+    const battleBuildings = [];
+    const seenBuildings = {};
+    ((state.map && state.map.deploy && state.map.deploy.buildings) || []).forEach(function (b) {
+      if (!b || !b.t || String(b.t).indexOf('hq') === 0) return;
+      const c = Array.isArray(b) ? Number(b[0]) : Number(b.c);
+      const r = Array.isArray(b) ? Number(b[1]) : Number(b.r);
+      const t = Array.isArray(b) ? String(b[2] || '') : String(b.t || '');
+      if (!isFinite(c) || !isFinite(r) || !t) return;
+      const key = r * state.map.cols + c;
+      if (seenBuildings[key]) return;
+      seenBuildings[key] = true;
+      battleBuildings.push({ c: c, r: r, t: t, side: b.side || (t === 'bunker' ? 'defender' : '') });
+    });
     const battle = {
       round: 1,
       roundLimit: state.map && state.map.roundLimit ? state.map.roundLimit : null,
       phase: 'a',
       activeSide: 'attacker',
       units: units,
-      buildings: [],
+      buildings: battleBuildings,
       counterBatteryMarks: [],
       nukeStock: {
         attacker: Math.max(0, Number((sidePrep('attacker') || {}).nukes) || 0),
