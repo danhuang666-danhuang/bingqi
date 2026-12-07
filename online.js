@@ -10423,7 +10423,16 @@
         state.mapWrapper = { title: data.mapTitle || '作战地图', map: parsed.map };
         state.selectedMapId = '';
         state.hostFactions = data.factions || state.hostFactions;
-        state.hostTeams = data.teams || state.hostTeams;
+        if (!state.test) {
+          // 用当前房间的真实玩家重建编制，不能把存档里旧房间的玩家 ID 带回来。
+          state.hostTeams = null;
+          const liveTeams = onlineRoster().filter(function (p) { return p.side; }).map(function (p) {
+            return { id: p.id, name: p.name, side: p.side, faction: p.faction, role: p.role };
+          });
+          state.hostTeams = liveTeams.length ? liveTeams : (data.teams || null);
+        } else {
+          state.hostTeams = data.teams || null;
+        }
         state.decks = data.decks || null;
         state.deploy = data.deploy || null;
         state.battle = data.battle || null;
