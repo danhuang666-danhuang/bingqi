@@ -10418,7 +10418,10 @@
       if (!state.test && state.role === 'host' && isTestSave) throw new Error('这是沙盒模式存档，请在沙盒模式里载入');
       if (!state.test && state.role !== 'host') throw new Error('当前不在可载入的房间中');
       const parsed = parseMap(data.map);
+      const loadGen = state.gen;
       loadPrepData().then(function () {
+        // 载入是异步的；期间如果已经退出/开了新对局，旧存档不能再盖回来。
+        if (loadGen !== state.gen) return;
         state.map = parsed.parsed;
         state.mapWrapper = { title: data.mapTitle || '作战地图', map: parsed.map };
         state.selectedMapId = '';
