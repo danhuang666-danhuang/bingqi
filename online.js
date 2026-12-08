@@ -6118,20 +6118,25 @@
     ['attacker', 'defender'].forEach(function (side) {
       const q = queue[side] || { infantry: 0, armor: 0 };
       let type = '';
-      const infCands = q.infantry > 0 ? battleReinforceCandidates(side, phase, 'infantry') : [];
-      const armCands = q.armor > 0 ? battleReinforceCandidates(side, phase, 'armor') : [];
-      if (q.infantry > 0 && infCands.length) type = 'infantry';
-      else if (q.armor > 0 && armCands.length) type = 'armor';
-      else if (q.infantry > 0) {
-        q.infantry -= 1;
-        b.reinforceSkipped = b.reinforceSkipped || [];
-        b.reinforceSkipped.push(side + '：没有可用的普通师，跳过该增援名额');
+      if (q.infantry > 0) {
+        if (battleReinforceCandidates(side, phase, 'infantry').length) {
+          type = 'infantry';
+          q.infantry -= 1;
+        } else {
+          q.infantry -= 1;
+          b.reinforceSkipped = b.reinforceSkipped || [];
+          b.reinforceSkipped.push(side + '：没有可用的普通师，跳过该增援名额');
+        }
       } else if (q.armor > 0) {
-        q.armor -= 1;
-        b.reinforceSkipped = b.reinforceSkipped || [];
-        b.reinforceSkipped.push(side + '：没有可用的装甲师，跳过该增援名额');
+        if (battleReinforceCandidates(side, phase, 'armor').length) {
+          type = 'armor';
+          q.armor -= 1;
+        } else {
+          q.armor -= 1;
+          b.reinforceSkipped = b.reinforceSkipped || [];
+          b.reinforceSkipped.push(side + '：没有可用的装甲师，跳过该增援名额');
+        }
       }
-      if (type && q[type] > 0) q[type] -= 1;
       const div = type ? battleReinforceCandidates(side, phase, type)[0] : null;
       picks[side] = { divisionId: div ? div.id : '', units: {}, nukes: 0, divisionType: type };
       ready[side] = !type;
